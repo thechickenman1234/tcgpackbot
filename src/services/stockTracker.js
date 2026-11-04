@@ -64,7 +64,10 @@ function allBatches() {
 
 /** One per night: a second close of the same products within 12 hours is the same night. */
 export function createStockBatch({ productIds, sinceIso, closedAt }) {
-  const ids = [...new Set(productIds.map(Number))].filter(Boolean).sort((a, b) => a - b);
+  // A product the supplier posts himself has no stock of ours to follow.
+  const ids = [...new Set(productIds.map(Number))].filter(Boolean)
+    .filter((id) => !getProductById(id)?.direct)
+    .sort((a, b) => a - b);
   if (!ids.length || !sinceIso || !closedAt) return null;
   const key = JSON.stringify(ids);
   const same = getDb().prepare('SELECT * FROM stock_batches WHERE product_ids = ? ORDER BY closed_at DESC LIMIT 1').get(key);

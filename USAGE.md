@@ -192,16 +192,20 @@ A cancelled or bounced payment never shows. **Undo** puts a payment back on the 
 
 ## Order sheet
 
-When claims close (midnight, a sell-out, or `/endsale`), the staff log gets the supplier order for that night:
+When claims close (midnight, a sell-out, or `/endsale`), the staff log gets that night's **order sheet**: each product's units claimed, how many paid and how many still to pay (and how many sent a payment screenshot), with the night's rough profit if everyone pays. It isn't an order yet, since unpaid claims can still drop out, and it says by when the final will come.
 
-- each product: units claimed, how many paid and how many still to pay (and how many sent a payment screenshot)
-- how many to order: claimed plus a few spare, 5% rounded up and at least 1 (`ORDER_SPARE_PERCENT` to change)
-- what that costs at the product's landed cost, and the night's rough profit before postage
+The **final order sheet** posts, with a Staff ping, once the late window has shut and every claim has paid or been cancelled at its deadline (a late claim made just before the window shuts has its own 24 hours, so this can be up to 48 hours after the sale):
+
+- each product: **exactly how many were paid**, by how many buyers, and what that costs at the product's landed cost. No spares.
+- how many were claimed but never paid (cancelled)
+- the night's profit on what was paid, before postage
 - a message for each supplier, ready to copy, split by the language at the start of the product's long name (Japanese, Chinese)
 
-Only that night's claim-sale orders count. Cancelled orders, your own test orders and wholesale logged by hand are left out. A product that sold out earlier in the night is still on it.
+A payment screenshot nobody has checked holds the final up to 6 hours past its deadline (staff are pinged about it at the deadline); after that the final goes out with it under "Not counted yet". Nothing holds it longer than 12 hours past the last possible deadline.
 
-A **final order sheet** follows about 24 hours later, after the late window has shut and unpaid claims have paid or been cancelled. `/ordersheet` shows the latest night any time, with the numbers as they are right now. Already have some stock in hand or on the way? Take it off before sending.
+Only that night's claim-sale orders count, up to the same product's next sale. Cancelled orders, your own test orders and wholesale logged by hand are left out. A product that sold out earlier in the night is still on it. A product the supplier posts himself has nothing to order: its lines say what buyers paid him and your commission (what they paid over his box price, the product's cost).
+
+`/ordersheet` shows the latest night any time, with the numbers as they are right now. Already have some stock in hand or on the way? Take it off before sending.
 
 ---
 
@@ -226,6 +230,18 @@ Then:
 **Website forms** (contact, wholesale enquiry, host a machine) reach Discord through the site's Netlify function, signed with `FORMS_SECRET` (the same value on Netlify and Railway), at `/public/form`. A wholesale enquiry goes to the wholesale channel with a short personal follow-up ready to paste (their first name, the price list link, and Lachie's WhatsApp, Instagram and Discord); the others go to the staff log. The enquiry page's thank-you already shows them the order steps with the price list button.
 
 `/wholesale howto [name]` gives the how-to-order message with the price list link, to paste anywhere. `/wholesale list` shows the open orders. Claude can do the same through `GET /ops/wholesale` and `POST /ops/wholesale`. `GET /ops/zernio` checks `ZERNIO_API_KEY` by reading the @tcgpackbot inbox (it sends nothing) and says until when the bot can message the supplier.
+
+---
+
+## Supplier-direct sales
+
+A product switched to "the supplier posts it" (`/supplier product`) still runs as a normal claim sale: the claim, the ticket, the screenshot, the deadline. The differences:
+
+- **Buyers pay the supplier**, by bank transfer to his AUD account or by PayPal with its fee on top. Lachy types those details himself with `/supplier payment` (never in a chat). No TCG Pack Bot invoice is sent: the supplier is the seller.
+- **Shipping is his table** for that many boxes (`/supplier shipping`), and everything one buyer claims in a night goes in one parcel: each later order pays only the extra its boxes add. If an unpaid order in a parcel is cancelled, the rest of the parcel is re-priced and the buyer is told.
+- **Only the supplier can confirm a payment**, because it lands in his account. He ticks it on his page and the buyer is told in their ticket. A screenshot's staff button reads **Supplier got it (staff)** and needs a second press: only press it when he has told you the money arrived. A screenshot alone isn't proof.
+- **His page** (`/supplier link`, or `/supplier newlink` to replace it), in English and Chinese, China time: payments to check, with **Not in my account** for a screenshot whose money never came (the hold comes off and the buyer gets at least 24 hours to sort it); the parcels to post with addresses, a CSV and tracking boxes; the last 30 days posted; and the commission each sale night owes us.
+- **None of it touches your own shipping**: no labels, no stock night, nothing on the order to place. The final order sheet shows what buyers paid him and your commission (what they paid for the boxes over the product's cost, which should be his box price without freight).
 
 ---
 
@@ -359,7 +375,7 @@ the bot posts:
 
 ## Payment & tickets
 
-1. Buyer gets PayID + exact amount + order reference in their private thread.
+1. Buyer gets PayID + exact amount + order reference in their private thread, plus a link to their own **order page** (tcgpackbot.com/o/..., Netlify passes `/o/*` through to the bot): the exact total as it is now, how to pay with copy buttons, then where it's up to and the tracking. It never shows the address.
 2. They transfer and post a screenshot.
 3. The bot answers the screenshot with **Paid / Not paid** buttons, in the ticket and in the staff log channel. Check the amount + reference, then press **Paid** (or run **`/paid`** in the thread, same thing).
    - While a screenshot is waiting, the order **can't expire and the buyer can't be banned**, however long it takes you to check.

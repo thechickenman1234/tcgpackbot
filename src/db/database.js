@@ -514,6 +514,20 @@ export function initDatabase() {
   // profit is after it; and the eBay order a bot order came from.
   ensureColumn('orders', 'fee_cents', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('orders', 'ebay_order_id', 'TEXT');
+  // Supplier-direct sales (supplierService): a product the supplier posts
+  // straight to buyers, and how many booster boxes of shipping one unit
+  // counts as on his table. Each order keeps its own copy of the switch, so
+  // flipping a product later never moves orders already claimed.
+  ensureColumn('products', 'direct', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('products', 'ship_units', 'REAL NOT NULL DEFAULT 1');
+  ensureColumn('orders', 'direct', 'INTEGER NOT NULL DEFAULT 0');
+  // The sale night a supplier-direct order was claimed in: a buyer's orders
+  // from one night go in one parcel (supplierShipping).
+  ensureColumn('orders', 'sale_id', 'INTEGER');
+  // The buyer's own order page, tcgpackbot.com/o/<token> (ops/orderPage.js):
+  // made the first time the payment details go out. The link is the key.
+  ensureColumn('orders', 'page_token', 'TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_page_token ON orders(page_token)');
 
   return db;
 }

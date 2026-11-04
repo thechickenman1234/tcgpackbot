@@ -52,6 +52,18 @@ export function setProductShipping(productId, shippingCents) {
   `).run(shippingCents, nowIso(), productId);
 }
 
+/**
+ * Supplier ships it (supplierService): buyers pay the supplier and he posts
+ * each order from China, with shipping off his table. shipUnits is how many
+ * booster boxes of shipping one unit counts as; left out, it stays as is.
+ */
+export function setProductDirect(productId, direct, shipUnits = null) {
+  getDb().prepare(`
+    UPDATE products SET direct = ?, ship_units = COALESCE(?, ship_units), updated_at = ? WHERE id = ?
+  `).run(direct ? 1 : 0, shipUnits > 0 ? shipUnits : null, nowIso(), productId);
+  return getProductById(productId);
+}
+
 /** null clears the per-buyer limit (unlimited). */
 export function setProductMaxPerBuyer(productId, maxPerBuyer) {
   getDb().prepare(`

@@ -22,6 +22,7 @@ import { LABEL_PREFIX, handleLabelModal } from './labelEditor.js';
 import { LABEL_DROP_PREFIX, handleLabelDropInteraction } from './labelDrop.js';
 import { WS_PREFIX, handleWholesaleButton, handleWholesaleModal } from './wholesaleCards.js';
 import { STOCK_PREFIX, handleStockInteraction } from './stockCard.js';
+import { SUPPLIER_PREFIX, handleSupplierModal } from './supplierCommands.js';
 import {
   QTY_CONTEXT_MENU,
   QTY_PREFIX,
@@ -86,6 +87,11 @@ export async function handleInteractionCreate(interaction) {
     }
 
     // The /invoice pop-up.
+    if (interaction.isModalSubmit() && interaction.customId.startsWith(SUPPLIER_PREFIX)) {
+      await handleSupplierModal(interaction);
+      return;
+    }
+
     if (interaction.isModalSubmit() && interaction.customId.startsWith(INVOICE_PREFIX)) {
       await handleInvoiceInteraction(interaction);
       return;

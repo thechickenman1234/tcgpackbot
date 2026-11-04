@@ -1,9 +1,11 @@
+import crypto from 'node:crypto';
 import { getDb } from '../db/database.js';
 import { generateOrderReference } from '../utils/orderRef.js';
 import { addDaysIso, addHoursIso, nowIso } from '../utils/permissions.js';
 import { config } from '../config.js';
 import { ensureBuyer } from './buyerService.js';
 import { getProductById, getProductTiers, releaseStock, reserveStock, resolveTierPricing } from './productService.js';
+import { directShippingCents, parcelOrders, parcelShippingCents, saleIdForClaim } from './supplierShipping.js';
 
 export function getOrderById(id) {
   return getDb().prepare('SELECT * FROM orders WHERE id = ?').get(id);
@@ -15,6 +17,22 @@ export function getOrderByReference(referenceCode) {
 
 export function getOrderByThreadId(threadId) {
   return getDb().prepare('SELECT * FROM orders WHERE thread_id = ?').get(threadId);
+}
+
+export function getOrderByPageToken(token) {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(String(token || ''))) return null;
+  return getDb().prepare('SELECT * FROM orders WHERE page_token = ?').get(token) || null;
+}
+
+/** The buyer's own order page (ops/orderPage.js), its link made the first time it's asked for. */
+export function orderPageUrl(order) {
+  let token = order.page_token || getOrderById(order.id)?.page_token;
+  if (!token) {
+    token = crypto.randomBytes(16).toString('base64url');
+    getDb().prepare('UPDATE orders SET page_token = COALESCE(page_token, ?) WHERE id = ?').run(token, order.id);
+    token = getOrderById(order.id).page_token;
+  }
+  return `${config.quoteBaseUrl}/o/${token}`;
 }
 
 export function getPendingOrderForBuyerProduct(buyerId, productId) {
@@ -74,6 +92,15 @@ function applyLateMarkup(priceCents, lateMarkupPercent) {
   return Math.round(priceCents * (1 + lateMarkupPercent / 100));
 }
 
+/**
+ * Shipping on an order: the flat Standard or Express fee, or for a product
+ * the supplier posts himself, his price for that many boxes (supplierShipping).
+ */
+function shippingCentsFor(product, quantity, method) {
+  if (product?.direct) return directShippingCents(product, quantity);
+  return method === 'express' ? config.expressShippingCents : config.standardShippingCents;
+}
+
 export function createClaimOrder({ buyerId, product, quantity, claimMessageId, lateMarkupPercent = 0 }) {
   ensureBuyer(buyerId);
 
@@ -96,16 +123,21 @@ export function createClaimOrder({ buyerId, product, quantity, claimMessageId, l
   const pricing = { ...tier, priceCents: applyLateMarkup(tier.priceCents, lateMarkupPercent) };
   // Shipping isn't finalized yet — the buyer picks Standard/Express after the
   // intake form. Provisionally use Standard so the order has a sane total
-  // if anything reads it before that choice is made.
-  const provisionalShippingCents = config.standardShippingCents;
+  // if anything reads it before that choice is made. A supplier-direct
+  // order has no choice to make: it joins the buyer's parcel for the night
+  // and pays only the shipping its boxes add.
+  const saleId = product.direct ? saleIdForClaim(product.id, claimedAt.toISOString()) : null;
+  const provisionalShippingCents = product.direct
+    ? parcelShippingCents(product, quantity, parcelOrders(buyerId, saleId))
+    : shippingCentsFor(product, quantity, null);
   const totalCents = pricing.priceCents * quantity + provisionalShippingCents;
 
   const result = getDb().prepare(`
     INSERT INTO orders (
       reference_code, buyer_id, product_id, product_name, quantity,
       unit_price_cents, shipping_cents, total_cents, status, claim_message_id,
-      claimed_at, payment_deadline_at, source
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
+      claimed_at, payment_deadline_at, source, direct, sale_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
   `).run(
     referenceCode,
     buyerId,
@@ -119,6 +151,8 @@ export function createClaimOrder({ buyerId, product, quantity, claimMessageId, l
     claimedAt.toISOString(),
     addHoursIso(config.paymentDeadlineHours, claimedAt),
     lateMarkupPercent ? 'late' : 'claim',
+    product.direct ? 1 : 0,
+    saleId,
   );
 
   return { ok: true, order: getOrderById(result.lastInsertRowid), toppedUp: false, late: Boolean(lateMarkupPercent) };
@@ -143,10 +177,11 @@ export function topUpPendingOrder({ order, product, quantity, claimMessageId = n
   // window would buy the whole lot at the old price.
   const pricing = { ...tier, priceCents: applyLateMarkup(tier.priceCents, lateMarkupPercent) };
   // Keep whatever shipping method they already chose, if any — only fall
-  // back to Standard if they haven't picked one yet.
-  const shippingCents = order.shipping_method === 'express'
-    ? config.expressShippingCents
-    : config.standardShippingCents;
+  // back to Standard if they haven't picked one yet. A supplier-direct order
+  // is re-priced for its parcel's new number of boxes.
+  const shippingCents = order.direct
+    ? parcelShippingCents(product, newQuantity, parcelOrders(order.buyer_id, order.sale_id, { excludeId: order.id }))
+    : shippingCentsFor(null, newQuantity, order.shipping_method);
   const totalCents = pricing.priceCents * newQuantity + shippingCents;
 
   getDb().prepare(`
@@ -202,12 +237,19 @@ export function changeOrderQuantity(orderId, newQuantity) {
     unit = applyLateMarkup(resolveTierPricing(product, newQuantity).priceCents, markup);
   }
 
+  // The supplier charges by the box, so his shipping follows the new number
+  // (the rest of the buyer's parcel for the night stays as it is).
+  const shipping = order.direct && product
+    ? parcelShippingCents(product, newQuantity, parcelOrders(order.buyer_id, order.sale_id, { excludeId: order.id }))
+    : order.shipping_cents;
+
   const db = getDb();
   db.transaction(() => {
     db.prepare('UPDATE products SET quantity_available = MAX(0, quantity_available - ?), updated_at = ? WHERE id = ?')
       .run(diff, nowIso(), order.product_id);
-    db.prepare('UPDATE orders SET quantity = ?, unit_price_cents = ?, total_cents = ?, label_reference = NULL WHERE id = ?')
-      .run(newQuantity, unit, unit * newQuantity + order.shipping_cents, orderId);
+    db.prepare(`UPDATE orders SET quantity = ?, unit_price_cents = ?, shipping_cents = ?, total_cents = ?,
+      label_reference = NULL WHERE id = ?`)
+      .run(newQuantity, unit, shipping, unit * newQuantity + shipping, orderId);
   })();
   return { ok: true, order: getOrderById(orderId), before: order, diff };
 }
@@ -248,8 +290,10 @@ export function setShippingMethod(orderId, method) {
   if (!order || order.status !== 'pending') {
     return { ok: false, reason: 'invalid_status', order };
   }
+  // The supplier posts these himself, at his price: no Standard or Express.
+  if (order.direct) return { ok: false, reason: 'direct', order };
 
-  const shippingCents = method === 'express' ? config.expressShippingCents : config.standardShippingCents;
+  const shippingCents = shippingCentsFor(null, order.quantity, method);
   const totalCents = order.unit_price_cents * order.quantity + shippingCents;
 
   getDb().prepare(`
@@ -606,6 +650,11 @@ export function getSyncableOrders() {
 }
 
 /** Every paid order, regardless of whether it's been exported before. */
+/** Paid orders Lachy posts himself: all but the ones the supplier posts. */
+export function getOwnPaidOrders() {
+  return getAllPaidOrders().filter((o) => !o.direct);
+}
+
 export function getAllPaidOrders() {
   return getDb().prepare(`
     SELECT * FROM orders WHERE status = 'paid' ORDER BY paid_at ASC

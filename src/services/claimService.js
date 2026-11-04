@@ -248,7 +248,7 @@ export async function fulfillClaim({
           `**Claim locked:** ${order.quantity}x **${order.product_name}** (${formatAud(order.total_cents)})`,
           `Order: \`${order.reference_code}\``,
           '',
-          'Open the intake form below to receive PayID payment details.',
+          'Open the intake form below to receive payment details.',
         ].join('\n'),
         components: [
           new ActionRowBuilder().addComponents(

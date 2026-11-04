@@ -1,6 +1,6 @@
 import { getDb } from '../db/database.js';
 import { getMeta, setMeta } from './metaService.js';
-import { getAllPaidOrders, markShipped } from './orderService.js';
+import { getOwnPaidOrders, markShipped } from './orderService.js';
 import { parcelKeyer } from './parcelService.js';
 
 /**
@@ -42,10 +42,10 @@ function groupByProduct(orders) {
   }));
 }
 
-/** Paid orders that have never been printed through the buttons. */
+/** Paid orders that have never been printed through the buttons (the supplier posts his own). */
 function unprintedOrders() {
   return getDb().prepare(`
-    SELECT * FROM orders WHERE status = 'paid' AND label_batch_id IS NULL
+    SELECT * FROM orders WHERE status = 'paid' AND label_batch_id IS NULL AND direct = 0
     ORDER BY claimed_at ASC, id ASC
   `).all();
 }
@@ -151,7 +151,7 @@ export function setLabelsBatch(id) {
  */
 export function labelOrders() {
   const id = getMeta(LABELS_BATCH_KEY);
-  return id ? openOrdersInBatch(id) : getAllPaidOrders();
+  return id ? openOrdersInBatch(id) : getOwnPaidOrders();
 }
 
 /** Marks orders posted. Anything no longer paid is skipped, not an error. */
@@ -185,7 +185,7 @@ export function statusLines(now = Date.now()) {
   `).all();
   const weekAgo = new Date(now - 7 * DAY).toISOString();
   const posted = getDb().prepare(`
-    SELECT * FROM orders WHERE status IN ('shipped', 'archived') AND shipped_at >= ?
+    SELECT * FROM orders WHERE status IN ('shipped', 'archived') AND shipped_at >= ? AND direct = 0
   `).all(weekAgo);
   const noTracking = posted.filter((o) => !o.tracking_code);
 

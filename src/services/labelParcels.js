@@ -20,8 +20,8 @@ export function ordersAwaitingParcels(now = Date.now()) {
     SELECT o.*, b.name AS buyer_name,
       COALESCE((SELECT SUM(quantity) FROM order_parcels p WHERE p.order_id = o.id), 0) AS sent
     FROM orders o LEFT JOIN buyers b ON b.discord_id = o.buyer_id
-    WHERE o.status = 'paid'
-       OR (o.status = 'shipped' AND o.tracking_code IS NULL AND o.shipped_at >= ?)
+    WHERE o.direct = 0 AND (o.status = 'paid'
+       OR (o.status = 'shipped' AND o.tracking_code IS NULL AND o.shipped_at >= ?))
     ORDER BY o.paid_at ASC, o.id ASC
   `).all(recent).filter((o) => o.sent < o.quantity);
 }

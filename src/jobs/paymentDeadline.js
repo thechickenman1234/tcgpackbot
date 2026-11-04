@@ -9,6 +9,7 @@ import {
 import { logNoShow } from '../services/staffLog.js';
 import { refreshStockpost } from '../services/stockpostService.js';
 import { pingOverdueProofs } from '../handlers/paymentProof.js';
+import { rebalanceParcel } from '../services/supplierService.js';
 
 async function applyBannedRole(client, guildId, userId) {
   if (!config.bannedRoleId) return;
@@ -82,6 +83,8 @@ export async function processExpiredPayments(client) {
       const cancelled = cancelOrder(order.id, 'payment_deadline_expired');
       if (!cancelled.ok) continue;
       releasedAny = true;
+      // The rest of a supplier parcel can now carry the wrong shipping.
+      await rebalanceParcel(client, order).catch((err) => console.error('Parcel shipping fix failed:', err));
 
       setBanned(
         order.buyer_id,

@@ -13,15 +13,22 @@ import { parcelKeyer } from './parcelService.js';
 
 const DAY = 86400000;
 
-/** Tell the buyer their tracking number in their own ticket. */
+/**
+ * Tell the buyer their tracking number in their own ticket. A parcel the
+ * supplier posts from China goes with whichever courier he uses, so it gets
+ * 17TRACK, which reads any carrier's number, instead of AusPost's page.
+ */
 export async function postTrackingToThread(client, order) {
   if (!order.thread_id || !order.tracking_code) return false;
+  const link = order.direct
+    ? `https://t.17track.net/en#nums=${order.tracking_code}`
+    : `https://auspost.com.au/mypost/track/search?id=${order.tracking_code}`;
   try {
     const thread = await client.channels.fetch(order.thread_id);
     await thread.send(
       `<@${order.buyer_id}> 📦 **${order.quantity}x ${order.product_name}** is on its way.\n`
       + `Tracking: \`${order.tracking_code}\`\n`
-      + `Track it at https://auspost.com.au/mypost/track/search?id=${order.tracking_code}`,
+      + `Track it at ${link}`,
     );
     return true;
   } catch (err) {

@@ -143,6 +143,9 @@ async function makeInvoice(interaction, orderId) {
  */
 export async function sendPaidInvoice(client, order) {
   if (/^(off|false|no|0)$/i.test(process.env.AUTO_INVOICE || '')) return null;
+  // The supplier sells and posts supplier-direct orders, so an invoice in
+  // TCG Pack Bot's name would say the wrong seller.
+  if (order?.direct) return null;
   if (!order?.thread_id) return null;
   try {
     const thread = await client.channels.fetch(order.thread_id);

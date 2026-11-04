@@ -37,6 +37,8 @@ import {
   costAutocomplete, handleCostCommand, handleDashboardCommand, handleOrderSheetCommand, handleProfitCommand,
 } from '../handlers/profitCommands.js';
 import { handleStreamCommand } from '../handlers/streamCommands.js';
+import { handleSupplierCommand } from '../handlers/supplierCommands.js';
+import { rebalanceParcel } from '../services/supplierService.js';
 import { handleWholesaleCommand } from '../handlers/wholesaleCards.js';
 import {
   addProductToSale,
@@ -86,6 +88,7 @@ import {
   getOrderByReference,
   getOrderByThreadId,
   getAllPaidOrders,
+  getOwnPaidOrders,
   getAllPayingBuyerIds,
   getClaimedTotals,
   getClaimsForProduct,
@@ -585,6 +588,8 @@ async function handleCancel(interaction) {
     content: `Cancelled **${order.reference_code}** — returned **${order.quantity}x ${order.product_name}** to stock.`,
     ephemeral: true,
   });
+  // The rest of a supplier parcel can now carry the wrong shipping.
+  await rebalanceParcel(interaction.client, order).catch((err) => console.error('Parcel shipping fix failed:', err));
 }
 
 async function handleBan(interaction) {
@@ -869,7 +874,8 @@ async function handleShipAll(interaction) {
     .filter(Boolean);
   const confirm = interaction.options.getBoolean('confirm') ?? false;
   const before = interaction.options.getString('before');
-  const paid = getAllPaidOrders();
+  // Never the supplier's parcels: he posts those, and his tracking marks them.
+  const paid = getOwnPaidOrders();
 
   if (!paid.length) {
     await interaction.editReply({ content: 'Nothing to do — no paid orders waiting to ship.' });
@@ -1131,7 +1137,7 @@ export async function handleAutocomplete(interaction) {
   }
 
   const waiting = new Map();
-  for (const order of getAllPaidOrders()) {
+  for (const order of getOwnPaidOrders()) {
     waiting.set(order.product_name, (waiting.get(order.product_name) || 0) + 1);
   }
 
@@ -1990,7 +1996,7 @@ async function handleClaimed(interaction) {
 
   await interaction.editReply({
     content: `📋 **To order from the supplier**${window}\n\n${lines.join('\n')}\n\n`
-      + `**${grand}** boxes in total. Pending claims are included — a spare box is cheaper than cancelling on someone.`
+      + `**${grand}** boxes in total. Pending claims are included, so this can still drop: the final order sheet has the exact paid count.`
       + warning,
   });
 }
@@ -2059,6 +2065,8 @@ export async function handleSlashCommand(interaction) {
       return handleOrderSheetCommand(interaction);
     case 'stream':
       return handleStreamCommand(interaction);
+    case 'supplier':
+      return handleSupplierCommand(interaction);
     case 'wholesale':
       return handleWholesaleCommand(interaction);
     case 'appeal':

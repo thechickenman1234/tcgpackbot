@@ -43,6 +43,8 @@ export function money(cents) {
 
 /** Postage for one order: one order is one parcel is one label. */
 export function labelCostFor(order) {
+  // The supplier posts these, and the buyer's shipping goes to him in full.
+  if (order.direct) return order.shipping_cents || 0;
   if (!order.shipping_cents && order.source !== 'ebay') return 0;
   const express = order.shipping_method === 'express'
     || (!order.shipping_method && order.shipping_cents >= config.expressShippingCents);

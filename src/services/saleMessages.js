@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { formatAud } from '../utils/permissions.js';
+import { shippingLadder } from './supplierShipping.js';
 
 /**
  * The two messages a claim sale night actually needs, written to match the
@@ -80,12 +81,26 @@ function priceBlock(product, bullet) {
   return lines.join('\n');
 }
 
-function shippingBlock(bullet) {
-  return [
+/**
+ * The flat fees, or for products the supplier posts from China, his price by
+ * how many are in the parcel. A night with both shows both, the second
+ * naming which products it's for.
+ */
+function shippingBlock(bullet, products = []) {
+  const flat = [
     '**Flat Shipping Fee:**',
     `${bullet}Standard **${formatAud(config.standardShippingCents)}**`,
     `${bullet}Express **${formatAud(config.expressShippingCents)}**`,
-  ].join('\n');
+  ];
+  const direct = products.filter((p) => p.direct);
+  if (!direct.length) return flat.join('\n');
+  const which = direct.length === products.length ? '' : ` on ${direct.map((p) => p.display_name || p.name).join(', ')}`;
+  const china = [
+    `**Shipping${which} (posted from China, tracked):**`,
+    `${bullet}${shippingLadder(direct[0])}`,
+    'Everything you claim tonight ships together in one parcel.',
+  ];
+  return direct.length === products.length ? china.join('\n') : [...flat, '', ...china].join('\n');
 }
 
 /**
@@ -106,7 +121,7 @@ export function buildSalePriceAnnouncement(products, { note = null, title = null
     '',
     blocks.join('\n\n'),
     '',
-    shippingBlock(''),
+    shippingBlock('', products),
     '',
     note ? `${note}\n` : null,
     'no limit tonite!!! @everyone',
@@ -148,7 +163,7 @@ export function buildSaleLiveMessage(products, { note = null, title = null } = {
     '',
     blocks.join('\n\n'),
     '',
-    shippingBlock('• '),
+    shippingBlock('• ', products),
     '',
     'No limit tn :))',
     '',

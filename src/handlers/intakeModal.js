@@ -4,8 +4,9 @@ import {
   TextInputBuilder,
   TextInputStyle,
 } from 'discord.js';
-import { updateBuyerDetails } from '../services/buyerService.js';
+import { buyerDetailsFromRow, getBuyer, updateBuyerDetails } from '../services/buyerService.js';
 import { getOrderById } from '../services/orderService.js';
+import { buildPaymentEmbed } from '../services/paymentEmbed.js';
 import { buildShippingMethodRow } from './shippingMethodUi.js';
 
 export function buildIntakeModal(orderId) {
@@ -130,6 +131,15 @@ export async function handleIntakeSubmit(interaction) {
     state,
     zip,
   });
+
+  // The supplier posts these himself at his price, so there's nothing to pick.
+  if (order.direct) {
+    await interaction.reply({
+      content: 'Thanks! Here are your payment details:',
+      embeds: [buildPaymentEmbed(order, buyerDetailsFromRow(getBuyer(interaction.user.id)))],
+    });
+    return;
+  }
 
   await interaction.reply({
     content: 'One more step — pick a shipping method:',

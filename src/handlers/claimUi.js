@@ -250,6 +250,6 @@ export async function handleClaimModalSubmit(interaction) {
   }
 
   await interaction.editReply(
-    `Claim locked: **${quantity}x ${product.name}**. Check your private thread for PayID details → <#${result.thread.id}>`,
+    `Claim locked: **${quantity}x ${product.name}**. Check your private thread for payment details → <#${result.thread.id}>`,
   );
 }

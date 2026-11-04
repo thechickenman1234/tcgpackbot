@@ -67,8 +67,12 @@ function buyerMessage(order, before) {
   }
   const change = order.total_cents - before.total_cents;
   if (change > 0) {
+    // A supplier-direct order is paid to the supplier's account, not our PayID.
+    const where = order.direct
+      ? `the same way as before (bank transfer, or PayPal plus its fee), with \`${order.reference_code}\` in the description`
+      : `(PayID ${config.payId})`;
     return `${head} You've paid ${formatAud(before.total_cents)}, so there's **${formatAud(change)} more** to pay`
-      + ` (PayID ${config.payId}). 📸 Post a screenshot here once it's sent.`;
+      + ` ${where}. 📸 Post a screenshot here once it's sent.`;
   }
   if (change < 0) return `${head} You've paid ${formatAud(before.total_cents)}, so we'll refund the **${formatAud(-change)}** difference.`;
   return head;

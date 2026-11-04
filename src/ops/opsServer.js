@@ -4,7 +4,7 @@ import { config } from '../config.js';
 import { formatAud } from '../utils/permissions.js';
 import { getBuyer } from '../services/buyerService.js';
 import { createScheduledEvent, eventUrl, removeSaleEvent, syncSaleEvent } from '../services/discordEventService.js';
-import { getClaimedTotals, getClaimsForProduct, getLifetimeTotals } from '../services/orderService.js';
+import { getClaimedTotals, getClaimsForProduct, getLifetimeTotals, getOrderByPageToken } from '../services/orderService.js';
 import { logToStaff } from '../services/staffLog.js';
 import {
   createProduct,
@@ -13,6 +13,7 @@ import {
   setProductActive,
   setProductCost,
   setProductDescription,
+  setProductDirect,
   setProductMaxPerBuyer,
   setProductPrice,
   setProductShipping,
@@ -38,6 +39,13 @@ import {
   handleInstagramDm, postFormAlert, startOrderFromText, startOrderFromWebsite,
 } from '../handlers/wholesaleCards.js';
 import { renderMissingPage, renderQuotePage } from './quotePage.js';
+import { renderOrderMissing, renderOrderPage } from './orderPage.js';
+import { renderSupplierMissing, renderSupplierPage } from './supplierPage.js';
+import {
+  applySupplierTracking, markNotReceived, markReceived, supplierBoard, supplierStatus, toPostCsv,
+} from '../services/supplierService.js';
+import { savePaypalFee, tokenMatches } from '../services/supplierSettings.js';
+import { describeRule, saveShippingRule, shippingLadder, shippingRule } from '../services/supplierShipping.js';
 import {
   addProductToSale,
   cancelScheduledSale,
@@ -208,6 +216,9 @@ function signedWith(secret, raw, signature) {
  * The website's doors into the bot, all public:
  *
  *   GET  /q/<token>               a shop's quote page (tcgpackbot.com/q/... via Netlify)
+ *   GET  /s/<token>               the supplier's page for supplier-direct orders, and its
+ *        /s/<token>/csv           list to post, /received, /missing and /tracking (POST) behind it
+ *   GET  /o/<token>               a buyer's own order page: the exact total, how to pay, where it's up to
  *   POST /public/wholesale-order  Send order on the price page (tcgpackbot.com/api/wholesale-order)
  *   POST /public/form             the site's forms, passed on by its Netlify function, signed
  *
@@ -220,12 +231,69 @@ async function handleWebsite(client, req, res, url) {
     res.end(JSON.stringify(payload));
   };
 
+  const supplier = path.match(/^\/s\/([A-Za-z0-9_-]+)(?:\/(received|missing|tracking|csv))?$/);
+  if (supplier) {
+    const html = (status, body) => {
+      res.writeHead(status, {
+        'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
+        'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer',
+      });
+      res.end(body);
+    };
+    if (!tokenMatches(supplier[1])) {
+      if (req.method === 'GET') html(404, renderSupplierMissing());
+      else json(404, { ok: false, error: 'This link no longer works.' });
+      return true;
+    }
+    const base = `/s/${supplier[1]}`;
+    const action = supplier[2] || '';
+    try {
+      if (req.method === 'GET' && !action) {
+        html(200, renderSupplierPage(supplierBoard(), base));
+      } else if (req.method === 'GET' && action === 'csv') {
+        res.writeHead(200, {
+          'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',
+          'Content-Disposition': `attachment; filename="orders-to-post-${new Date().toISOString().slice(0, 10)}.csv"`,
+        });
+        res.end(toPostCsv());
+      } else if (req.method === 'POST' && action === 'received') {
+        const body = await readJson(req);
+        const refs = Array.isArray(body.refs) ? body.refs.slice(0, 200) : [];
+        json(200, { ok: true, ...(await markReceived(client, refs)) });
+      } else if (req.method === 'POST' && action === 'missing') {
+        const body = await readJson(req);
+        const refs = Array.isArray(body.refs) ? body.refs.slice(0, 200) : [];
+        json(200, { ok: true, ...(await markNotReceived(client, refs)) });
+      } else if (req.method === 'POST' && action === 'tracking') {
+        const body = await readJson(req);
+        const codes = body.codes && typeof body.codes === 'object' ? body.codes : {};
+        json(200, { ok: true, ...(await applySupplierTracking(client, { codes, paste: String(body.paste || '').slice(0, 20000) })) });
+      } else {
+        json(405, { ok: false, error: 'Not allowed.' });
+      }
+    } catch (err) {
+      console.error('Supplier page failed:', err);
+      json(500, { ok: false, error: 'Something went wrong. Please try again.' });
+    }
+    return true;
+  }
+
   if (req.method === 'GET' && /^\/q\/[^/]+$/.test(path)) {
     const order = getOrderByToken(path.slice(3));
     res.writeHead(order ? 200 : 404, {
       'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow',
     });
     res.end(order ? renderQuotePage(order) : renderMissingPage());
+    return true;
+  }
+
+  if (req.method === 'GET' && /^\/o\/[^/]+$/.test(path)) {
+    const order = getOrderByPageToken(path.slice(3));
+    res.writeHead(order ? 200 : 404, {
+      'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
+      'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer',
+    });
+    res.end(order ? renderOrderPage(order) : renderOrderMissing());
     return true;
   }
 
@@ -377,6 +445,8 @@ function productSummary(p) {
     unit: p.unit || 'box',
     stock: p.quantity_available,
     live: Boolean(p.active),
+    supplier_ships: Boolean(p.direct),
+    ...(p.direct ? { ship_boxes: p.ship_units } : {}),
   };
 }
 
@@ -418,6 +488,46 @@ const routes = {
 
   'GET /ops/products': async () => ({ products: listAllProducts().map(productSummary) }),
 
+  /** Supplier-direct sales: set up or not, his shipping table, and what's waiting on him. */
+  'GET /ops/supplier': async () => {
+    const rule = shippingRule();
+    return { text: describeRule(rule), ...supplierStatus(), shipping: rule, buyersPay: shippingLadder(null, [1, 2, 3, 5, 10, 20], rule) };
+  },
+
+  /** His shipping table: { points: [[1, 250], ...] or "1=250, 5=300", currency, perAud, parcelMax }. */
+  'POST /ops/supplier/shipping': async (_client, body) => {
+    let rule;
+    try {
+      rule = saveShippingRule(body);
+    } catch (err) {
+      fail(err.message);
+    }
+    return { text: `Supplier shipping saved: ${describeRule(rule)}.`, shipping: rule, buyersPay: shippingLadder(null, [1, 2, 3, 5, 10, 20], rule) };
+  },
+
+  /** PayPal's cut on his account, when it isn't the usual 4.4% + 30c: { percent, fixed }. */
+  'POST /ops/supplier/paypal-fee': async (_client, body) => {
+    let fee;
+    try {
+      fee = savePaypalFee(body);
+    } catch (err) {
+      fail(err.message);
+    }
+    return { text: `Supplier PayPal fee saved: ${fee.percent}% + ${formatAud(fee.fixedCents)}.`, fee };
+  },
+
+  /** Switch a product to the supplier posting it, or back: { name, direct, boxes }. */
+  'POST /ops/supplier/product': async (_client, body) => {
+    const product = findProductByName(String(body.name ?? '').trim());
+    if (!product) fail('No product by that name. GET /ops/products lists them.');
+    const boxes = body.boxes === undefined ? null : Number(body.boxes);
+    const updated = setProductDirect(product.id, body.direct !== false, boxes);
+    return {
+      text: `${updated.name}: ${updated.direct ? `the supplier posts it (shipping ${shippingLadder(updated).replace(/\*\*/g, '')})` : 'you post it'}.`,
+      product: productSummary(updated),
+    };
+  },
+
   'GET /ops/sales': async () => {
     const sales = listUpcomingSales().map(saleSummary);
     return { text: sales.length ? `${sales.length} queued.` : 'No sales queued.', sales };
@@ -433,6 +543,10 @@ const routes = {
     if (!Number.isInteger(quantity) || quantity <= 0) fail('Give how many are in stock.');
     const shipping = body.shipping === undefined ? null : Number(body.shipping);
     const limit = body.limit === undefined ? null : Number(body.limit);
+    // direct: the supplier posts it (supplierService); boxes: booster boxes of shipping one counts as.
+    const direct = body.direct === undefined ? null : Boolean(body.direct);
+    const boxes = body.boxes === undefined ? null : Number(body.boxes);
+    if (boxes !== null && !(boxes > 0)) fail('boxes must be a number above 0, e.g. 1 or 0.5.');
 
     const { startAt, endAt, announceAt } = saleTimes(body);
 
@@ -455,6 +569,9 @@ const routes = {
       });
       // The scheduled sale decides when claims open, not the product.
       setProductActive(product.id, false);
+    }
+    if (direct !== null || boxes !== null) {
+      product = setProductDirect(product.id, direct ?? Boolean(product.direct), boxes);
     }
     // What one cost, landed, so /profit knows without anyone typing it later.
     if (body.cost !== undefined && body.cost !== null) {

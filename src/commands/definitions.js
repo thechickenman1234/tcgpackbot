@@ -764,6 +764,37 @@ export const commandDefinitions = [
     ),
 
   new SlashCommandBuilder()
+    .setName('supplier')
+    .setDescription('Products the supplier posts himself: his Wise details, shipping and his order page')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((s) =>
+      s.setName('payment').setDescription("Set the Wise account buyers pay (a pop-up only you see)"),
+    )
+    .addSubcommand((s) =>
+      s.setName('shipping').setDescription('See or change his shipping prices by number of boxes'),
+    )
+    .addSubcommand((s) =>
+      s
+        .setName('product')
+        .setDescription('Switch a product to "the supplier posts it", or back to you')
+        .addStringOption((o) =>
+          o.setName('name').setDescription('The short name buyers type').setRequired(true),
+        )
+        .addBooleanOption((o) =>
+          o.setName('supplier_ships').setDescription('True: he posts it from China. False: you post it').setRequired(true),
+        )
+        .addNumberOption((o) =>
+          o.setName('boxes').setDescription('Booster boxes of shipping one counts as (default 1)').setRequired(false).setMinValue(0.1),
+        ),
+    )
+    .addSubcommand((s) =>
+      s.setName('link').setDescription('His private order page, to send him'),
+    )
+    .addSubcommand((s) =>
+      s.setName('newlink').setDescription('Make a new page link; the old one stops working'),
+    ),
+
+  new SlashCommandBuilder()
     .setName('claimed')
     .setDescription('How many of each product to order — includes claims that have not been paid yet')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)

@@ -57,7 +57,8 @@ function orderToRow(order) {
  * the reference field) without needing to "un-export" anything first.
  */
 export function buildLabelExportCsv(includeAlreadyExported = false) {
-  const orders = includeAlreadyExported ? getAllPaidOrders() : getPaidUnexportedOrders();
+  // The supplier posts supplier-direct orders himself: no label of ours.
+  const orders = (includeAlreadyExported ? getAllPaidOrders() : getPaidUnexportedOrders()).filter((o) => !o.direct);
   if (!orders.length) return null;
 
   const rows = [CSV_HEADER.join(','), ...orders.map(orderToRow)];

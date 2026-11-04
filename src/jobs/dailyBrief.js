@@ -45,12 +45,13 @@ function waiting(now) {
   const ex = config.profitExcludeBuyerIds;
   const notTests = ex.length ? `AND buyer_id NOT IN (${ex.map(() => '?').join(', ')})` : '';
   const rows = getDb().prepare(`
-    SELECT o.status, o.proof_at, o.total_cents, o.quantity, o.paid_at,
+    SELECT o.status, o.proof_at, o.total_cents, o.quantity, o.paid_at, o.direct,
       (SELECT COUNT(*) FROM order_parcels p WHERE p.order_id = o.id) AS parcels
     FROM orders o WHERE o.status IN ('pending', 'paid') ${notTests}
   `).all(...ex);
   const pending = rows.filter((o) => o.status === 'pending');
-  const paid = rows.filter((o) => o.status === 'paid');
+  // The supplier posts his own; only ours count as orders to post.
+  const paid = rows.filter((o) => o.status === 'paid' && !o.direct);
   const oldest = paid.map((o) => Date.parse(o.paid_at)).filter(Number.isFinite).sort((a, b) => a - b)[0];
   return {
     unpaid: pending.filter((o) => !o.proof_at),

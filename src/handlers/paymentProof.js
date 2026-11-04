@@ -29,6 +29,12 @@ export const PAYPROOF_PREFIX = 'payproof:';
 // gets at least this long to send the right screenshot.
 const RETRY_HOURS = 2;
 
+// A supplier-direct payment goes to the supplier's own account, which only
+// he can see. He confirms it on his page; staff can still press Paid, but
+// only after a second press that says so, because a screenshot can be faked.
+const SUPPLIER_CHECKS = 'Only the supplier can see this payment: it went to his account, not ours. '
+  + 'He ticks it on his page once the money is in.';
+
 const IMAGE_NAME = /\.(png|jpe?g|webp|gif|heic|heif)$/i;
 
 function isImage(attachment) {
@@ -39,15 +45,15 @@ function unix(iso) {
   return Math.floor(new Date(iso).getTime() / 1000);
 }
 
-function proofButtons(orderId) {
+function proofButtons(order) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`${PAYPROOF_PREFIX}paid:${orderId}`)
-      .setLabel('Paid (staff)')
+      .setCustomId(`${PAYPROOF_PREFIX}${order.direct ? 'askpaid' : 'paid'}:${order.id}`)
+      .setLabel(order.direct ? 'Supplier got it (staff)' : 'Paid (staff)')
       .setEmoji('✅')
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
-      .setCustomId(`${PAYPROOF_PREFIX}unpaid:${orderId}`)
+      .setCustomId(`${PAYPROOF_PREFIX}unpaid:${order.id}`)
       .setLabel('Not paid (staff)')
       .setEmoji('❌')
       .setStyle(ButtonStyle.Danger),
@@ -74,7 +80,9 @@ async function logProofToStaff(client, order, message, image) {
     const embed = new EmbedBuilder()
       .setTitle(`📸 Payment screenshot: ${order.reference_code}`)
       .setColor(0xf1c40f)
-      .setDescription(`<@${order.buyer_id}> posted a payment screenshot. Their claim is on hold (no ban) until you press Paid or Not paid.`)
+      .setDescription(order.direct
+        ? `<@${order.buyer_id}> posted a payment screenshot. Their claim is on hold (no ban). ${SUPPLIER_CHECKS}`
+        : `<@${order.buyer_id}> posted a payment screenshot. Their claim is on hold (no ban) until you press Paid or Not paid.`)
       .addFields(
         { name: 'Order', value: `${order.quantity}x ${order.product_name}`, inline: true },
         { name: 'Should be', value: formatAud(order.total_cents), inline: true },
@@ -82,7 +90,7 @@ async function logProofToStaff(client, order, message, image) {
       )
       .setImage(image.url)
       .setTimestamp();
-    await channel.send({ embeds: [embed], components: [proofButtons(order.id)] });
+    await channel.send({ embeds: [embed], components: [proofButtons(order)] });
   } catch (err) {
     console.error('Failed to log payment screenshot:', err.message);
   }
@@ -115,9 +123,11 @@ export async function pingOverdueProofs(client) {
             + `but <@${order.buyer_id}> sent a payment screenshot that hasn't been checked yet.`,
           `${order.quantity}x ${order.product_name}, should be **${formatAud(order.total_cents)}**.`
             + (screenshot ? ` Screenshot: ${screenshot}` : ''),
-          'Their claim stays on hold until you press one of these:',
+          order.direct
+            ? `${SUPPLIER_CHECKS} He hasn't yet, so ask him. Their claim stays on hold until he does or you press one of these:`
+            : 'Their claim stays on hold until you press one of these:',
         ].join('\n'),
-        components: [proofButtons(order.id)],
+        components: [proofButtons(order)],
         allowedMentions: { roles: [config.staffRoleId] },
       });
       markOverduePinged(order.id);
@@ -143,10 +153,14 @@ export async function handlePaymentProofMessage(message) {
     await message.reply({
       content: [
         `📸 Got your payment screenshot for \`${order.reference_code}\`, thanks!`,
-        'Your claim is safe while we check it: it won\'t expire and you won\'t be banned. '
-          + 'You\'ll see ✅ here once staff confirm the payment.',
+        order.direct
+          ? 'Your claim is safe while it\'s checked: it won\'t expire and you won\'t be banned. '
+            + 'Our supplier checks the payments that reach his account and confirms them himself, usually within a day. '
+            + 'You\'ll see ✅ here when he does.'
+          : 'Your claim is safe while we check it: it won\'t expire and you won\'t be banned. '
+            + 'You\'ll see ✅ here once staff confirm the payment.',
       ].join('\n'),
-      components: [proofButtons(order.id)],
+      components: [proofButtons(order)],
       allowedMentions: { repliedUser: false },
     });
   } catch (err) {
@@ -184,6 +198,21 @@ export async function handlePaymentProofButton(interaction) {
     await interaction.update({ components: [] });
     await interaction.followUp({
       content: order ? `\`${order.reference_code}\` is already **${order.status}**, nothing to do.` : 'Order not found.',
+      ephemeral: true,
+    });
+    return;
+  }
+
+  if (action === 'askpaid') {
+    await interaction.reply({
+      content: `⚠️ ${SUPPLIER_CHECKS} Press this only if he told you **${formatAud(order.total_cents)}** `
+        + `for \`${order.reference_code}\` arrived. A screenshot alone isn't enough.`,
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`${PAYPROOF_PREFIX}paid:${order.id}`)
+          .setLabel('He confirmed it, mark paid')
+          .setStyle(ButtonStyle.Success),
+      )],
       ephemeral: true,
     });
     return;

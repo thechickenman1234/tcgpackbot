@@ -43,7 +43,7 @@ export function shippingBoard({ now = new Date() } = {}) {
     LEFT JOIN buyers b ON b.discord_id = o.buyer_id
     LEFT JOIN products pr ON pr.id = o.product_id
     LEFT JOIN label_batches lb ON lb.id = o.label_batch_id
-    WHERE o.status = 'paid'
+    WHERE o.status = 'paid' AND o.direct = 0
     ORDER BY COALESCE(o.paid_at, o.claimed_at), o.id
   `).all();
   const codes = codesForBoard();

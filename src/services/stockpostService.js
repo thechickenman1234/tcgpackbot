@@ -4,6 +4,7 @@ import { formatAud } from '../utils/permissions.js';
 import { buildClaimSelectRow } from '../ui/claimSelect.js';
 import { formatTiersForDisplay, getProductMaxPerBuyer, getProductTiers, listActiveProducts } from './productService.js';
 import { clearMeta, getMeta, setMeta } from './metaService.js';
+import { directShippingCents } from './supplierShipping.js';
 
 const STOCKPOST_MESSAGE_KEY = 'stockpost_message_id';
 const STOCKPOST_CHANNEL_KEY = 'stockpost_channel_id';
@@ -17,7 +18,7 @@ export function buildStockpostEmbed(products = listActiveProducts()) {
         '**How to claim**',
         '1. Use the dropdown below to pick a product',
         '2. Enter quantity (and shipping details if it\'s your first claim)',
-        '3. You\'ll get a **private ticket** with PayID payment details',
+        '3. You\'ll get a **private ticket** with the payment details',
         '',
         'Payment deadline applies once your claim is locked — pay and post a screenshot in your ticket.',
         'Need to change your address later? Use `/shipping`.',
@@ -31,7 +32,9 @@ export function buildStockpostEmbed(products = listActiveProducts()) {
           ? formatTiersForDisplay(p, formatAud)
           : [
               `Price: **${formatAud(p.price_cents)}**`,
-              p.shipping_cents ? `Shipping: **${formatAud(p.shipping_cents)}** (flat)` : 'Shipping: included / none',
+              p.direct
+                ? `Shipping from China: **${formatAud(directShippingCents(p, 1))}** for 1, less each for more`
+                : p.shipping_cents ? `Shipping: **${formatAud(p.shipping_cents)}** (flat)` : 'Shipping: included / none',
             ].join('\n');
         return {
           name: p.name,
@@ -46,7 +49,7 @@ export function buildStockpostEmbed(products = listActiveProducts()) {
       }),
     )
     .setFooter({
-      text: `Payment via PayID · ${config.paymentDeadlineHours}h deadline · confirmed manually by staff`,
+      text: `Payment details in your ticket · ${config.paymentDeadlineHours}h deadline · confirmed manually by staff`,
     });
 }
 
