@@ -34,6 +34,7 @@ export const TIERS = {
 export const MIN_BOXES = 5;
 export const REGION_NAMES = { jp: 'Japanese', cn: 'Chinese' };
 
+// Japanese sets on offer. Every Chinese set with a price is offered (buildCN).
 const KEEP = {
   jp: [
     /^Storm Emeralda/i, /^Abyss Eye/i, /^Ninja Spinner/i, /^Nihil Zero/i,
@@ -41,12 +42,6 @@ const KEEP = {
     /^Black Volt/i, /^White Flare/i, /^Glory of Team Rocket/i,
     /^Terastal Festa/i, /^Ruler of Black Flame/i, /^VSTAR Universe/i,
     /^Pokemon Card 151/i, /^30th/i,
-  ],
-  cn: [
-    /30th/i, /^Espeon & Umbreon Display/i, /^Greninja Display/i,
-    /^Sylveon Display/i, /^Umbreon Premium/i, /^Espeon Premium/i,
-    /^Gem /i, /^CSV10C/i, /^CSV9\.5C/i, /^CSV9C/i,
-    /Team Rocket's Ambition/i, /^Altaria gift box/i, /^151 vol/i,
   ],
 };
 const keep = (region, name) => KEEP[region].some((re) => re.test(name));
@@ -107,14 +102,34 @@ export function buildJP(rows) {
   return out;
 }
 
+/**
+ * The sheet reads boxes per case off the spec and takes the last number, so
+ * "sealcase 15*2box" (two sets of 15) counts as 2 boxes and its price per box
+ * comes out 15 times too high. Same fix as the page.
+ */
+export function cnBoxPrice(spec, sheetBoxes, audCell) {
+  const aud = money(audCell);
+  if (aud === null) return null;
+  const m = /(\d+)\s*[*×x]\s*(\d+)\s*box/i.exec(spec);
+  const n = Number(sheetBoxes);
+  if (m && !/=/.test(spec) && n > 0) {
+    const real = Number(m[1]) * Number(m[2]);
+    if (real > n) return Math.ceil((aud * n) / real);
+  }
+  return aud;
+}
+
+/** Every Chinese set with a price per box; unpriced ones are left off, like the page. */
 export function buildCN(rows) {
   const out = [];
   for (const r of rows) {
     if (r.length < 6) continue;
     const name = cleanName(r[0]);
-    if (!name || name === 'Product' || !keep('cn', name)) continue;
-    const aud = money(r[5]);
-    out.push({ region: 'cn', name, spec: (r[1] || '').trim() || 'Sealed box', stock: '', aud, prices: aud === null ? null : tierPrices(aud, TIERS.cn) });
+    if (!name || name === 'Product') continue;
+    const spec = (r[1] || '').trim() || 'Sealed box';
+    const aud = cnBoxPrice(spec, r[2], r[5]);
+    if (aud === null) continue;
+    out.push({ region: 'cn', name, spec, stock: '', aud, prices: tierPrices(aud, TIERS.cn) });
   }
   return out;
 }
