@@ -42,19 +42,20 @@ export function buildIntakeModal(orderId) {
       new ActionRowBuilder().addComponents(
         new TextInputBuilder()
           .setCustomId('city')
-          .setLabel('City / Suburb')
+          .setLabel('Suburb')
           .setStyle(TextInputStyle.Short)
           .setRequired(true)
-          .setMaxLength(80),
+          .setMaxLength(80)
+          .setPlaceholder('Your suburb, e.g. Richmond (not the city)'),
       ),
       new ActionRowBuilder().addComponents(
         new TextInputBuilder()
           .setCustomId('state_zip')
-          .setLabel('State and ZIP / postcode')
+          .setLabel('State and postcode')
           .setStyle(TextInputStyle.Short)
           .setRequired(true)
           .setMaxLength(40)
-          .setPlaceholder('VIC 3000'),
+          .setPlaceholder('VIC 3121'),
       ),
     );
 }
@@ -117,7 +118,7 @@ export async function handleIntakeSubmit(interaction) {
 
   if (!state || !zip) {
     await interaction.reply({
-      content: 'Please enter state and ZIP like: `VIC 3000`',
+      content: 'Please enter your state and postcode like: `VIC 3121`',
       ephemeral: true,
     });
     return;

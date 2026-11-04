@@ -72,11 +72,11 @@ function buildClaimModal(productId, includeShipping) {
       new ActionRowBuilder().addComponents(
         new TextInputBuilder()
           .setCustomId('city_state_zip')
-          .setLabel('City, State, ZIP')
+          .setLabel('Suburb, state, postcode')
           .setStyle(TextInputStyle.Short)
           .setRequired(true)
           .setMaxLength(120)
-          .setPlaceholder('Melbourne, VIC, 3000'),
+          .setPlaceholder('Your suburb, e.g. Richmond, VIC, 3121'),
       ),
     );
   }
@@ -178,7 +178,7 @@ export async function handleClaimModalSubmit(interaction) {
 
       if (!city || !state || !zip) {
         await interaction.reply({
-          content: 'Please enter City, State, ZIP like: `Melbourne, VIC, 3000`',
+          content: 'Please enter your suburb, state and postcode like: `Richmond, VIC, 3121`',
           ephemeral: true,
         });
         return;
