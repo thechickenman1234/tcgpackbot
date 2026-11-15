@@ -4,7 +4,10 @@ import { config } from '../config.js';
 import { formatAud } from '../utils/permissions.js';
 import { getBuyer } from '../services/buyerService.js';
 import { createScheduledEvent, eventUrl, removeSaleEvent, syncSaleEvent } from '../services/discordEventService.js';
-import { getClaimedTotals, getClaimsForProduct, getLifetimeTotals, getOrderByPageToken } from '../services/orderService.js';
+import {
+  getClaimedTotals, getClaimsForProduct, getLifetimeTotals, getOrderByPageToken, getOrderByReference, swapOrderProduct,
+} from '../services/orderService.js';
+import { refreshStockpost } from '../services/stockpostService.js';
 import { logToStaff } from '../services/staffLog.js';
 import {
   createProduct,
@@ -721,6 +724,52 @@ const routes = {
     const actual = body.actual !== false;
     setProductCost(product.id, Math.round(cost * 100), { actual, fix: body.fix === true });
     return { text: `${product.name} now costs ${money(Math.round(cost * 100))} each (${actual ? 'real cost' : 'estimate'}).` };
+  },
+
+  /**
+   * A buyer swaps their claim for another product at the same price (Day
+   * UPC for Night): the order keeps its money and moves product, and stock
+   * follows. `take_from` names their pending claim on the new product,
+   * cancelled here so its box moves across. Buyers' threads are left alone.
+   */
+  'POST /ops/orders/swap': async (client, body) => {
+    const ref = String(body.reference ?? '').trim().toUpperCase();
+    const order = getOrderByReference(ref);
+    if (!order) fail(`No order ${ref || '(no reference given)'}.`);
+    const product = findProductByName(String(body.product ?? '').trim());
+    if (!product) fail('No product by that name. GET /ops/products lists them.');
+    let takeFromId = null;
+    if (body.take_from) {
+      const takeRef = String(body.take_from).trim().toUpperCase();
+      const take = getOrderByReference(takeRef);
+      if (!take) fail(`No order ${takeRef}.`);
+      takeFromId = take.id;
+    }
+    const result = swapOrderProduct(order.id, product.id, { takeFromId });
+    if (!result.ok) {
+      fail({
+        invalid_status: `${ref} is ${result.order?.status}; only pending or paid orders can change product.`,
+        same_product: `${ref} is already ${product.name}.`,
+        direct: 'Supplier-ships orders can\'t change product here.',
+        price_differs: 'The two products have different prices, so the money would be wrong. Not changed.',
+        bad_take_from: 'take_from must be the same buyer\'s pending claim on the new product, same quantity.',
+        no_stock: `${product.name} has no stock left to give. Name their pending claim on it with take_from.`,
+      }[result.reason] || `Could not swap (${result.reason}).`);
+    }
+    try {
+      await refreshStockpost(client);
+    } catch (err) {
+      console.error('Stockpost refresh after swap failed:', err.message);
+    }
+    return {
+      text: `${ref} is now ${result.order.quantity}x ${result.to.name} (was ${result.before.product_name}).`
+        + (result.took ? ` ${result.took.reference_code} cancelled, its box moved across.` : ''),
+      order: { reference: ref, product: result.order.product_name, status: result.order.status, total: formatAud(result.order.total_cents) },
+      stock: {
+        [result.from.name]: { stock: result.from.quantity_available, live: Boolean(result.from.active) },
+        [result.to.name]: { stock: result.to.quantity_available, live: Boolean(result.to.active) },
+      },
+    };
   },
 
   /** Same as /profit: sales, costs and profit for a period (?period=week&product=storm). */

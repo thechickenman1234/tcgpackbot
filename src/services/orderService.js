@@ -4,7 +4,9 @@ import { generateOrderReference } from '../utils/orderRef.js';
 import { addDaysIso, addHoursIso, nowIso } from '../utils/permissions.js';
 import { config } from '../config.js';
 import { ensureBuyer } from './buyerService.js';
-import { getProductById, getProductTiers, releaseStock, reserveStock, resolveTierPricing } from './productService.js';
+import {
+  getProductById, getProductTiers, releaseStock, reserveStock, resolveTierPricing, setProductActive,
+} from './productService.js';
 import { directShippingCents, parcelOrders, parcelShippingCents, saleIdForClaim } from './supplierShipping.js';
 
 export function getOrderById(id) {
@@ -355,6 +357,72 @@ export function markArchived(orderId) {
     UPDATE orders SET status = 'archived', archived_at = ? WHERE id = ?
   `).run(nowIso(), orderId);
   return getOrderById(orderId);
+}
+
+/**
+ * Moves a claim onto another product at the same price, for a buyer who
+ * paid for one box and wants its sister instead (Day UPC for Night, 15 Nov).
+ * The money stays exactly as it is, so both products must cost buyers the
+ * same. Stock follows the box: the old product gets it back (switched on
+ * again just as a cancel would), the new one gives it up.
+ *
+ * `takeFromId` is the same buyer's pending claim on the new product, which
+ * is cancelled here and its box moved across instead of coming out of
+ * stock. Doing both in one go means a sold-out product's last box never
+ * reopens in between for somebody else to claim.
+ */
+export function swapOrderProduct(orderId, newProductId, { takeFromId = null } = {}) {
+  const order = getOrderById(orderId);
+  if (!order) return { ok: false, reason: 'not_found' };
+  if (!['pending', 'paid'].includes(order.status)) return { ok: false, reason: 'invalid_status', order };
+  const from = getProductById(order.product_id);
+  const to = getProductById(newProductId);
+  if (!to) return { ok: false, reason: 'no_product', order };
+  if (to.id === order.product_id) return { ok: false, reason: 'same_product', order };
+  if (order.direct || to.direct) return { ok: false, reason: 'direct', order };
+  if (!from || from.price_cents !== to.price_cents) return { ok: false, reason: 'price_differs', order };
+
+  let take = null;
+  if (takeFromId) {
+    take = getOrderById(takeFromId);
+    const fits = take && take.id !== order.id && take.status === 'pending' && take.product_id === to.id
+      && take.buyer_id === order.buyer_id && take.quantity === order.quantity;
+    if (!fits) return { ok: false, reason: 'bad_take_from', order };
+  } else if ((to.quantity_available ?? 0) < order.quantity) {
+    return { ok: false, reason: 'no_stock', order };
+  }
+
+  const db = getDb();
+  db.transaction(() => {
+    const now = nowIso();
+    if (take) {
+      db.prepare(`
+        UPDATE orders SET status = 'cancelled', cancelled_at = ?, cancel_reason = ? WHERE id = ?
+      `).run(now, `Moved onto ${order.reference_code}`, take.id);
+    } else {
+      db.prepare('UPDATE products SET quantity_available = quantity_available - ?, updated_at = ? WHERE id = ?')
+        .run(order.quantity, now, to.id);
+      if (to.quantity_available - order.quantity <= 0) setProductActive(to.id, false);
+    }
+    // The cost snapshot follows the product too, so profit reads the new
+    // box's cost (or fills in when that product's cost is first set).
+    const costKnown = to.cost_cents !== null && to.cost_cents !== undefined;
+    db.prepare(`
+      UPDATE orders SET product_id = ?, product_name = ?, unit_cost_cents = ?, unit_cost_actual = ?,
+        label_reference = NULL
+      WHERE id = ?
+    `).run(to.id, to.name, costKnown ? to.cost_cents : null, costKnown ? (to.cost_actual ? 1 : 0) : null, order.id);
+    releaseStock(from.id, order.quantity);
+  })();
+
+  return {
+    ok: true,
+    order: getOrderById(order.id),
+    before: order,
+    from: getProductById(from.id),
+    to: getProductById(to.id),
+    took: take ? getOrderById(take.id) : null,
+  };
 }
 
 export function cancelOrder(orderId, reason, { reactivateStock = true } = {}) {
