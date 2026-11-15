@@ -120,8 +120,9 @@ export const config = {
     .split(',').map((s) => s.trim()).filter(Boolean),
   // How profit is shared while Lachy is in Jakarta (16 Nov 2026: 80% Hayden,
   // 20% Lachy), as "Hayden 80, Lachy 20". The Monday brief shows each part of
-  // last week's profit after expenses, counted from PROFIT_SPLIT_FROM (a
-  // Melbourne date, YYYY-MM-DD), plus the total since then. Off when unset.
+  // last week's profit after expenses, plus the total so far, counting only
+  // orders claimed from PROFIT_SPLIT_FROM (a Melbourne date, YYYY-MM-DD: the
+  // day after the UPC sale's late window, "every claim sale after UPC"). Off when unset.
   profitSplit: parseSplit(optional('PROFIT_SPLIT', '')),
   profitSplitFrom: /^\d{4}-\d{2}-\d{2}$/.test(optional('PROFIT_SPLIT_FROM', '').trim())
     ? optional('PROFIT_SPLIT_FROM', '').trim()

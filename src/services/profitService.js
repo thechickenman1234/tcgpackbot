@@ -92,7 +92,7 @@ export function periodRange(key, now = new Date()) {
 }
 
 /** Every sale paid in the window, tests left out, with its unit cost resolved. */
-export function soldOrders({ sinceIso = null, untilIso = null, product = null } = {}) {
+export function soldOrders({ sinceIso = null, untilIso = null, product = null, claimedSinceIso = null } = {}) {
   const ex = config.profitExcludeBuyerIds;
   const notTests = ex.length ? `AND o.buyer_id NOT IN (${ex.map(() => '?').join(', ')})` : '';
   return getDb().prepare(`
@@ -103,8 +103,9 @@ export function soldOrders({ sinceIso = null, untilIso = null, product = null } 
       AND (? IS NULL OR COALESCE(o.paid_at, o.claimed_at) >= ?)
       AND (? IS NULL OR COALESCE(o.paid_at, o.claimed_at) < ?)
       AND (? IS NULL OR LOWER(o.product_name) = LOWER(?))
+      AND (? IS NULL OR o.claimed_at >= ?)
     ORDER BY o.paid_at ASC
-  `).all(...ex, sinceIso, sinceIso, untilIso, untilIso, product, product);
+  `).all(...ex, sinceIso, sinceIso, untilIso, untilIso, product, product, claimedSinceIso, claimedSinceIso);
 }
 
 /** Adds a list of orders up into sales, costs and profit, overall and per product. */
@@ -210,9 +211,11 @@ const dayLabel = (date) => `${Number(date.slice(8, 10))} ${MONTHS[Number(date.sl
 /**
  * Each person's part of the profit while PROFIT_SPLIT is set (Lachy, 16 Nov
  * 2026, for while he's in Jakarta: "20 me, 80 him. of profit"). Last week's
- * profit after expenses, counted from PROFIT_SPLIT_FROM when that day falls
- * inside the week, then the running total since that day. Empty when no split
- * is set or last week ended before it started. For the Monday brief.
+ * profit after expenses, then the running total. Only orders CLAIMED from
+ * PROFIT_SPLIT_FROM count ("every claim sale after UPC"), so a sale run before
+ * that day never counts, however late its buyers pay or are marked paid;
+ * expenses count from that day. Empty when no split is set or last week ended
+ * before it started. For the Monday brief.
  */
 export function splitLines({ now = new Date() } = {}) {
   const shares = config.profitSplit;
@@ -221,17 +224,18 @@ export function splitLines({ now = new Date() } = {}) {
   const from = config.profitSplitFrom ? midnight(config.profitSplitFrom) : null;
   if (from && from >= week.untilIso) return [];
   const take = (sinceIso, untilIso) => {
-    const s = summarise(soldOrders({ sinceIso, untilIso }));
-    return { ...s, net: s.profit - sumExpenses({ sinceIso, untilIso }) };
+    const s = summarise(soldOrders({ sinceIso, untilIso, claimedSinceIso: from }));
+    const spentFrom = from && from > sinceIso ? from : sinceIso;
+    return { ...s, net: s.profit - sumExpenses({ sinceIso: spentFrom, untilIso }) };
   };
   const parts = (cents) => shares.map((x) => `${x.name} ${money(Math.round((cents * x.pct) / 100))}`).join(' · ');
   const partial = Boolean(from && from > week.sinceIso);
-  const w = take(partial ? from : week.sinceIso, week.untilIso);
-  const lines = [`**Split** (${shares.map((x) => `${x.name} ${x.pct}%`).join(', ')}${partial ? `, from ${dayLabel(config.profitSplitFrom)}` : ''}): ${parts(w.net)}`];
+  const w = take(week.sinceIso, week.untilIso);
+  const lines = [`**Split** (${shares.map((x) => `${x.name} ${x.pct}%`).join(', ')}${partial ? `, sales from ${dayLabel(config.profitSplitFrom)}` : ''}): ${parts(w.net)}`];
   let counted = w;
   if (from && from < week.sinceIso) {
     counted = take(from, week.untilIso);
-    lines.push(`Since ${dayLabel(config.profitSplitFrom)}: ${parts(counted.net)}, on ${money(counted.net)} profit`);
+    lines.push(`Sales since ${dayLabel(config.profitSplitFrom)}: ${parts(counted.net)}, on ${money(counted.net)} profit`);
   }
   if (counted.estimatedSales || counted.missing.length) lines.push('_Not final: some costs are still estimates or missing._');
   return lines;
