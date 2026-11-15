@@ -12,6 +12,16 @@ function optional(name, fallback = '') {
   return process.env[name] ?? fallback;
 }
 
+/** "Hayden 80, Lachy 20" -> [{ name: 'Hayden', pct: 80 }, ...]. Empty unless the shares add up to 100. */
+export function parseSplit(text) {
+  const parts = String(text || '').split(',').map((s) => s.trim()).filter(Boolean)
+    .map((s) => s.match(/^(.*?\S)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*%?$/))
+    .filter(Boolean)
+    .map((m) => ({ name: m[1].trim(), pct: Number(m[2]) }));
+  const total = parts.reduce((n, p) => n + p.pct, 0);
+  return parts.length >= 2 && Math.abs(total - 100) < 0.001 ? parts : [];
+}
+
 export const config = {
   token: required('DISCORD_TOKEN'),
   clientId: required('DISCORD_CLIENT_ID'),
@@ -108,4 +118,12 @@ export const config = {
   // Accounts whose orders are tests, never sales (Lachy's own), left out of /profit.
   profitExcludeBuyerIds: optional('PROFIT_EXCLUDE_BUYERS', '315063309550354434')
     .split(',').map((s) => s.trim()).filter(Boolean),
+  // How profit is shared while Lachy is in Jakarta (16 Nov 2026: 80% Hayden,
+  // 20% Lachy), as "Hayden 80, Lachy 20". The Monday brief shows each part of
+  // last week's profit after expenses, counted from PROFIT_SPLIT_FROM (a
+  // Melbourne date, YYYY-MM-DD), plus the total since then. Off when unset.
+  profitSplit: parseSplit(optional('PROFIT_SPLIT', '')),
+  profitSplitFrom: /^\d{4}-\d{2}-\d{2}$/.test(optional('PROFIT_SPLIT_FROM', '').trim())
+    ? optional('PROFIT_SPLIT_FROM', '').trim()
+    : null,
 };

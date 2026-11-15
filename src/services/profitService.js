@@ -204,6 +204,39 @@ export function missingCosts({ days = 14, now = new Date() } = {}) {
   return summarise(soldOrders({ sinceIso: new Date(now.getTime() - days * DAY).toISOString() })).missing;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayLabel = (date) => `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
+
+/**
+ * Each person's part of the profit while PROFIT_SPLIT is set (Lachy, 16 Nov
+ * 2026, for while he's in Jakarta: "20 me, 80 him. of profit"). Last week's
+ * profit after expenses, counted from PROFIT_SPLIT_FROM when that day falls
+ * inside the week, then the running total since that day. Empty when no split
+ * is set or last week ended before it started. For the Monday brief.
+ */
+export function splitLines({ now = new Date() } = {}) {
+  const shares = config.profitSplit;
+  if (!shares.length) return [];
+  const week = periodRange('last_week', now);
+  const from = config.profitSplitFrom ? midnight(config.profitSplitFrom) : null;
+  if (from && from >= week.untilIso) return [];
+  const take = (sinceIso, untilIso) => {
+    const s = summarise(soldOrders({ sinceIso, untilIso }));
+    return { ...s, net: s.profit - sumExpenses({ sinceIso, untilIso }) };
+  };
+  const parts = (cents) => shares.map((x) => `${x.name} ${money(Math.round((cents * x.pct) / 100))}`).join(' · ');
+  const partial = Boolean(from && from > week.sinceIso);
+  const w = take(partial ? from : week.sinceIso, week.untilIso);
+  const lines = [`**Split** (${shares.map((x) => `${x.name} ${x.pct}%`).join(', ')}${partial ? `, from ${dayLabel(config.profitSplitFrom)}` : ''}): ${parts(w.net)}`];
+  let counted = w;
+  if (from && from < week.sinceIso) {
+    counted = take(from, week.untilIso);
+    lines.push(`Since ${dayLabel(config.profitSplitFrom)}: ${parts(counted.net)}, on ${money(counted.net)} profit`);
+  }
+  if (counted.estimatedSales || counted.missing.length) lines.push('_Not final: some costs are still estimates or missing._');
+  return lines;
+}
+
 /** The lines both /profit and the Monday report show. */
 export function profitLines(s, { top = 8 } = {}) {
   if (!s.orders) return ['No sales in this period.'];

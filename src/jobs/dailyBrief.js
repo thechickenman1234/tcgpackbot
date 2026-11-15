@@ -3,7 +3,9 @@ import { config } from '../config.js';
 import { getDb } from '../db/database.js';
 import { getMeta, setMeta } from '../services/metaService.js';
 import { ZONE, listPending, melbourneToUtc } from '../services/scheduleService.js';
-import { estimatedCosts, missingCosts, money, profitFor, profitLines, soldOrders, summarise } from '../services/profitService.js';
+import {
+  estimatedCosts, missingCosts, money, profitFor, profitLines, soldOrders, splitLines, summarise,
+} from '../services/profitService.js';
 import { untaggedPayments } from '../services/moneyService.js';
 import { listUpcomingSales, productsFor } from '../services/scheduledSaleService.js';
 import { openWholesaleOrders, orderCode } from '../services/wholesaleOrders.js';
@@ -163,7 +165,7 @@ export async function buildBrief(client, now = new Date()) {
 
   if (monday) {
     const week = profitLines(profitFor('last_week', { now }));
-    sections.push('', '**Last week**', ...week.slice(0, Math.max(1, week.indexOf(''))));
+    sections.push('', '**Last week**', ...week.slice(0, Math.max(1, week.indexOf(''))), ...splitLines({ now }));
   }
 
   const health = await healthReport({ now, fresh: true });
