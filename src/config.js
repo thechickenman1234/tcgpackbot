@@ -124,6 +124,10 @@ export const config = {
   // orders claimed from PROFIT_SPLIT_FROM (a Melbourne date, YYYY-MM-DD: the
   // day after the UPC sale's late window, "every claim sale after UPC"). Off when unset.
   profitSplit: parseSplit(optional('PROFIT_SPLIT', '')),
+  // The split for older orders (claimed before PROFIT_SPLIT_FROM) that get
+  // posted from that day: 16 Nov 2026, "for the claims that have already
+  // happened, he gets 30", so "Hayden 30, Lachy 70". Counted when posted.
+  profitSplitOlder: parseSplit(optional('PROFIT_SPLIT_OLDER', '')),
   profitSplitFrom: /^\d{4}-\d{2}-\d{2}$/.test(optional('PROFIT_SPLIT_FROM', '').trim())
     ? optional('PROFIT_SPLIT_FROM', '').trim()
     : null,

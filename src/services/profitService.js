@@ -108,6 +108,26 @@ export function soldOrders({ sinceIso = null, untilIso = null, product = null, c
   `).all(...ex, sinceIso, sinceIso, untilIso, untilIso, product, product, claimedSinceIso, claimedSinceIso);
 }
 
+/**
+ * Orders claimed before claimedBeforeIso that were posted in the window, tests
+ * left out: the older orders' part of the profit split, counted when posted.
+ */
+export function shippedOlderOrders({ claimedBeforeIso, sinceIso = null, untilIso = null } = {}) {
+  const ex = config.profitExcludeBuyerIds;
+  const notTests = ex.length ? `AND o.buyer_id NOT IN (${ex.map(() => '?').join(', ')})` : '';
+  return getDb().prepare(`
+    SELECT o.*, COALESCE(o.unit_cost_cents, p.cost_cents) AS cost_each,
+      CASE WHEN o.unit_cost_cents IS NOT NULL THEN COALESCE(o.unit_cost_actual, 0) ELSE p.cost_actual END AS cost_actual
+    FROM orders o LEFT JOIN products p ON p.id = o.product_id
+    WHERE o.status IN ('shipped', 'archived') ${notTests}
+      AND o.claimed_at < ?
+      AND o.shipped_at IS NOT NULL
+      AND (? IS NULL OR o.shipped_at >= ?)
+      AND (? IS NULL OR o.shipped_at < ?)
+    ORDER BY o.shipped_at ASC
+  `).all(...ex, claimedBeforeIso, sinceIso, sinceIso, untilIso, untilIso);
+}
+
 /** Adds a list of orders up into sales, costs and profit, overall and per product. */
 export function summarise(orders) {
   const t = { orders: 0, units: 0, sales: 0, stock: 0, postage: 0, fees: 0, profit: 0, costedSales: 0, estimatedSales: 0 };
@@ -228,16 +248,33 @@ export function splitLines({ now = new Date() } = {}) {
     const spentFrom = from && from > sinceIso ? from : sinceIso;
     return { ...s, net: s.profit - sumExpenses({ sinceIso: spentFrom, untilIso }) };
   };
-  const parts = (cents) => shares.map((x) => `${x.name} ${money(Math.round((cents * x.pct) / 100))}`).join(' · ');
+  const cut = (list, cents) => list.map((x) => ({ name: x.name, cents: Math.round((cents * x.pct) / 100) }));
+  const show = (list) => list.map((x) => `${x.name} ${money(x.cents)}`).join(' · ');
+  const named = (list) => list.map((x) => `${x.name} ${x.pct}%`).join(', ');
+  // Older orders (claimed before the start day) count when they're posted,
+  // at PROFIT_SPLIT_OLDER; expenses stay with the new sales.
+  const olderShares = from ? config.profitSplitOlder : [];
+  const older = (sinceIso, untilIso) => summarise(shippedOlderOrders({ claimedBeforeIso: from, sinceIso, untilIso }));
   const partial = Boolean(from && from > week.sinceIso);
   const w = take(week.sinceIso, week.untilIso);
-  const lines = [`**Split** (${shares.map((x) => `${x.name} ${x.pct}%`).join(', ')}${partial ? `, sales from ${dayLabel(config.profitSplitFrom)}` : ''}): ${parts(w.net)}`];
-  let counted = w;
-  if (from && from < week.sinceIso) {
-    counted = take(from, week.untilIso);
-    lines.push(`Sales since ${dayLabel(config.profitSplitFrom)}: ${parts(counted.net)}, on ${money(counted.net)} profit`);
+  const lines = [`**Split** (${named(shares)}${partial ? `, sales from ${dayLabel(config.profitSplitFrom)}` : ''}): ${show(cut(shares, w.net))}`];
+  let counted = [w];
+  if (olderShares.length) {
+    const o = older(partial ? from : week.sinceIso, week.untilIso);
+    if (o.orders) lines.push(`**Older orders posted** (${named(olderShares)}): ${show(cut(olderShares, o.profit))}`);
+    counted.push(o);
   }
-  if (counted.estimatedSales || counted.missing.length) lines.push('_Not final: some costs are still estimates or missing._');
+  if (from && from < week.sinceIso) {
+    const all = take(from, week.untilIso);
+    const allOld = olderShares.length ? older(from, week.untilIso) : null;
+    const totals = cut(shares, all.net).map((x) => ({
+      name: x.name,
+      cents: x.cents + (allOld ? (cut(olderShares, allOld.profit).find((y) => y.name === x.name)?.cents || 0) : 0),
+    }));
+    lines.push(`Since ${dayLabel(config.profitSplitFrom)}${allOld ? ', all together' : ''}: ${show(totals)}`);
+    counted = [all, ...(allOld ? [allOld] : [])];
+  }
+  if (counted.some((s) => s.estimatedSales || s.missing.length)) lines.push('_Not final: some costs are still estimates or missing._');
   return lines;
 }
 
