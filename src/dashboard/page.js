@@ -84,6 +84,14 @@ button:disabled { opacity: .5; }
 .lines div { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
 .lines .total { font-weight: 700; border-top: 1px solid var(--line); padding-top: 6px; }
 .note { font-size: 13px; color: var(--soft); margin: 8px 0 0; }
+.pp { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; margin-top: 10px; }
+.pp-cell { background: var(--chip); border-radius: 10px; padding: 6px 9px; display: grid; gap: 1px; min-width: 0; }
+.pp-cell .k { font-size: 12px; color: var(--soft); }
+.pp-cell .v { font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }
+.pp-cell.total { background: var(--good-bg); }
+.pp-cell.total .v { color: var(--good); }
+.pp-cell.total.bad { background: var(--warn-bg); }
+.pp-cell.total.bad .v { color: var(--bad); }
 .hint { font-size: 13px; color: var(--soft); margin: 6px 0 0; }
 label.check { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--soft); grid-column: 1 / -1; }
 .bars { display: grid; gap: 7px; }
@@ -1449,10 +1457,48 @@ function renderMoney() {
   );
 }
 
+// Each product sold in the period, broken down: what it cost each and where
+// that cost came from, then sales, stock, postage, eBay fees, GST and profit.
+function renderPerProduct() {
+  const d = state.detail;
+  const ps = (d.products || []).filter((p) => p.units);
+  const limit = shown.perProduct ? ps.length : 12;
+  const cell = (k, v, cls) => el('div', { class: 'pp-cell' + (cls ? ' ' + cls : '') }, el('span', { class: 'k' }, k), el('span', { class: 'v' }, money(v)));
+  const basis = (p) => !p.costedUnits
+    ? el('span', { class: 'chip' }, 'no cost yet')
+    : el('span', { class: 'chip ' + (p.estimated ? 'est' : 'real') }, 'cost ' + money(p.costEach) + ' each · ' + (p.estimated ? 'estimate, from the quote' : 'real cost, from the bill'));
+  const cards = ps.slice(0, limit).map((p) => el('div', { class: 'card' },
+    el('div', { class: 'head' },
+      el('span', { class: 'name' }, p.product),
+      p.costedUnits ? el('span', { class: 'num' + (p.profit < 0 ? ' neg' : '') }, money(p.profit)) : el('span', { class: 'meta' }, 'not counted')),
+    el('div', { class: 'meta' }, plural(p.units, 'unit') + ' sold · ', basis(p)),
+    p.costedUnits
+      ? el('div', { class: 'pp' },
+        cell('Sales', p.costedSales),
+        cell('Stock', -p.stock),
+        cell('Postage', -p.postage),
+        p.fees ? cell('eBay fees', -p.fees) : null,
+        cell('GST', -p.gst),
+        cell('Profit', p.profit, 'total' + (p.profit < 0 ? ' bad' : '')))
+      : el('p', { class: 'note' }, 'No cost yet, so its profit is left out. Put the cost in below.'),
+    p.costedUnits ? el('div', { class: 'meta', style: 'margin-top:6px' },
+      money(p.profitEach) + ' profit each'
+      + (p.margin != null ? ' · ' + (p.margin * 100).toFixed(1) + '% margin' : '')
+      + (p.gst ? ' · GST ' + money(Math.round(p.gst / p.costedUnits)) + ' each' : '')
+      + (p.uncostedUnits ? ' · ' + plural(p.uncostedUnits, 'unit') + ' with no cost left out' : '')) : null,
+  ));
+  return el('div', null,
+    el('h3', null, 'Profit per product, ' + d.label.toLowerCase()),
+    el('p', { class: 'hint', style: 'margin:0 0 8px' }, 'Sales include the shipping buyers paid. GST is 1/11 of each sale from 1 Dec 2026.'),
+    ps.length ? el('div', { class: 'list' }, cards) : el('p', { class: 'empty' }, 'Nothing sold in this period.'),
+    more('perProduct', ps.length, 12),
+  );
+}
+
 function renderCosts() {
   return el('section', null,
     el('h2', { id: 'costs' }, 'Costs and profit'),
-    el('div', { class: 'stack' }, renderTodo(), renderBreakdown(), renderCostList(), renderExpenses()),
+    el('div', { class: 'stack' }, renderTodo(), renderBreakdown(), renderPerProduct(), renderCostList(), renderExpenses()),
   );
 }
 

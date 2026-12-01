@@ -150,7 +150,11 @@ export function summarise(orders) {
     t.sales += o.total_cents;
 
     const p = products.get(o.product_name)
-      || { product: o.product_name, productId: o.product_id, units: 0, sales: 0, profit: 0, costed: true, estimated: false };
+      || {
+        product: o.product_name, productId: o.product_id, units: 0, sales: 0, profit: 0, costed: true, estimated: false,
+        // the costed orders' parts, for the dashboard's profit per product
+        stock: 0, postage: 0, fees: 0, gst: 0, costedUnits: 0, costedSales: 0,
+      };
     p.units += o.quantity;
     p.sales += o.total_cents;
     products.set(o.product_name, p);
@@ -178,6 +182,12 @@ export function summarise(orders) {
     t.profit += profit;
     t.costedSales += o.total_cents;
     p.profit += profit;
+    p.stock += stock;
+    p.postage += postage;
+    p.fees += fees;
+    p.gst += gst;
+    p.costedUnits += o.quantity;
+    p.costedSales += o.total_cents;
     if (!o.cost_actual) {
       t.estimatedSales += o.total_cents;
       p.estimated = true;
@@ -187,7 +197,13 @@ export function summarise(orders) {
   return {
     ...t,
     margin: t.costedSales ? t.profit / t.costedSales : null,
-    products: [...products.values()].sort((a, b) => b.sales - a.sales),
+    products: [...products.values()].map((p) => ({
+      ...p,
+      costEach: p.costedUnits ? Math.round(p.stock / p.costedUnits) : null,
+      profitEach: p.costedUnits ? Math.round(p.profit / p.costedUnits) : null,
+      margin: p.costedSales ? p.profit / p.costedSales : null,
+      uncostedUnits: p.units - p.costedUnits,
+    })).sort((a, b) => b.sales - a.sales),
     missing: [...missing.values()].sort((a, b) => b.units - a.units),
   };
 }
