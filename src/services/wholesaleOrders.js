@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { getDb } from '../db/database.js';
 import { addWholesaleSale } from './moneyService.js';
-import { loadPrices, MIN_BOXES, priceLines, REGION_NAMES } from './wholesalePrices.js';
+import { loadPrices, MIN_PER_SET, priceLines, REGION_NAMES, TIERS } from './wholesalePrices.js';
 
 /**
  * Wholesale orders, from the price page's Send order, an Instagram DM or
@@ -89,7 +89,7 @@ export function findRecentDuplicate({ contactValue, lines }) {
   `).all(String(contactValue || '').trim().slice(0, 120), since).map(parse).find((o) => key(o.lines) === want) || null;
 }
 
-/** Everything priced, nothing unmatched, every country over the minimum: ready to ask about. */
+/** Everything priced, nothing unmatched, every set at the minimum: ready to ask about. */
 export function isComplete(order) {
   const s = summarise(order);
   return order.lines.length > 0 && !order.unmatched.length && !s.unpriced.length && !s.short.length;
@@ -113,7 +113,7 @@ export function instructionsMessage(name = null) {
   return [
     `Hi${first ? ` ${first}` : ''}! Thanks for reaching out. Here's how to order wholesale:`,
     `1. Open our live price list: ${PRICE_LIST_URL}`,
-    '2. Add the boxes you want (minimum 5 per country). Price per box drops at 10 and 20 boxes.',
+    `2. Add the boxes you want (minimum ${MIN_PER_SET} of each set). Price per box drops at 20 boxes.`,
     '3. Tap Send order and leave your details.',
     '4. We\'ll come back with shipping and your total, usually the same day. Pay by PayID and we order it straight in.',
     'Questions? Message me on WhatsApp +61 423 596 688, on Instagram @tcgpackbot, or add me on Discord (lachiedscord) and DM me.',
@@ -147,8 +147,9 @@ export function summarise(order) {
   const region = (r) => {
     const ls = by(r);
     const boxes = ls.filter((l) => l.price != null).reduce((t, l) => t + l.qty, 0);
-    const tiers = { jp: [[20, '20+ boxes'], [10, '10–19 boxes'], [1, '1–9 boxes']], cn: [[20, '20+ boxes'], [10, '10–19 boxes'], [1, '1–9 boxes']] };
-    return { lines: ls, boxes, sub: ls.reduce((t, l) => t + (l.total || 0), 0), tierLabel: (tiers[r].find(([n]) => boxes >= n) || [0, ''])[1] };
+    // an older order can sit under the lowest tier (the minimum was 5 per country until 1 Dec 2026)
+    const tier = [...TIERS[r]].reverse().find((t) => boxes >= t.from);
+    return { lines: ls, boxes, sub: ls.reduce((t, l) => t + (l.total || 0), 0), tierLabel: tier ? tier.label : `under ${TIERS[r][0].from} boxes` };
   };
   const jp = region('jp');
   const cn = region('cn');
@@ -161,7 +162,7 @@ export function summarise(order) {
     shipping,
     total: shipping == null ? null : boxes + shipping,
     unpriced: order.lines.filter((l) => l.price == null).map((l) => l.name),
-    short: ['jp', 'cn'].filter((r) => ({ jp, cn })[r].boxes > 0 && ({ jp, cn })[r].boxes < MIN_BOXES),
+    short: order.lines.filter((l) => l.price != null && l.qty < MIN_PER_SET).map((l) => ({ name: l.name, qty: l.qty })),
   };
 }
 

@@ -13,7 +13,7 @@ import { isStaff } from '../utils/permissions.js';
 import { getMeta, setMeta } from '../services/metaService.js';
 import { noteOk } from '../services/healthService.js';
 import { ZONE } from '../services/scheduleService.js';
-import { loadPrices, matchTyped, MIN_BOXES, parseCartText, REGION_NAMES } from '../services/wholesalePrices.js';
+import { loadPrices, matchTyped, MIN_PER_SET, parseCartText, REGION_NAMES } from '../services/wholesalePrices.js';
 import { findConversation, sendDm, zernioReady } from '../services/zernioService.js';
 import {
   cancelWholesaleOrder, createWholesaleOrder, findRecentDuplicate, followUpMessage, getWholesaleOrder, instructionsMessage, isComplete,
@@ -95,7 +95,7 @@ export function buildCard(order) {
   if (order.supplier_reply) lines.push('', `🚚 Supplier said: “${order.supplier_reply.slice(-300)}”`);
   const warnings = [
     ...order.unmatched.map((u) => `Couldn't price “${u}”. Fix it with **Edit boxes**.`),
-    ...s.short.map((r) => `Under the ${REGION_NAMES[r]} minimum of ${MIN_BOXES} boxes.`),
+    ...s.short.map((l) => `Under the minimum of ${MIN_PER_SET} boxes of each set: ${l.name} has ${l.qty}.`),
   ];
   if (warnings.length) lines.push('', ...warnings.map((w) => `⚠️ ${w}`));
   if (order.last_error) lines.push('', `❗ ${order.last_error}`);
@@ -396,9 +396,9 @@ export async function startOrderFromWebsite(client, body = {}) {
     else unmatched.push(`${l.qty}x ${l.name} (not priced on today's sheet)`);
   }
   if (!lines.length) return { error: 'None of those sets are priced today. Message us and we\'ll quote them.' };
-  for (const r of ['jp', 'cn']) {
-    const boxes = lines.filter((l) => l.region === r).reduce((t, l) => t + l.qty, 0);
-    if (boxes > 0 && boxes < MIN_BOXES) return { error: `The minimum is ${MIN_BOXES} ${REGION_NAMES[r]} boxes. You have ${boxes}.` };
+  const under = lines.filter((l) => l.qty < MIN_PER_SET);
+  if (under.length) {
+    return { error: `The minimum is ${MIN_PER_SET} boxes of each set. ${under.map((l) => `${l.name} has ${l.qty}`).join(', ')}.` };
   }
 
   const again = findRecentDuplicate({ contactValue: contact, lines });

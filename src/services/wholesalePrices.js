@@ -5,14 +5,16 @@ import { config } from '../config.js';
  * (site/wholesale-pricing.html) does it, so a quote from the bot always
  * matches what the shop saw:
  *
- *   price per box  supplier cost in AUD plus a markup that drops with volume
+ *   price per box  supplier cost in AUD plus a markup that drops with volume,
+ *                  then 10% on top for GST (GST_ALLOWANCE below)
  *
- *                    1-9 boxes   10-19 boxes   20+ boxes
- *       Japan           10%          9%            8%
- *       China           12%         11%           10%
+ *                    10-19 boxes   20+ boxes
+ *       Japan            9%           8%
+ *       China           11%          10%
  *
  *   The tier is set by the total boxes per country, across every set.
- *   The sheet's AUD already carries 10%, so cost is that divided by 1.10.
+ *   The minimum is 10 boxes of each set (from 1 Dec 2026), so no tier sits
+ *   under 10. The sheet's AUD already carries 10%, so cost is that divided by 1.10.
  *
  * Change the tiers or the sets on offer in both places, or the page and the
  * bot will quote different prices.
@@ -21,17 +23,22 @@ import { config } from '../config.js';
 const SHEET_MARKUP = 1.10;
 export const TIERS = {
   jp: [
-    { from: 1, markup: 1.10, label: '1–9 boxes' },
     { from: 10, markup: 1.09, label: '10–19 boxes' },
     { from: 20, markup: 1.08, label: '20+ boxes' },
   ],
   cn: [
-    { from: 1, markup: 1.12, label: '1–9 boxes' },
     { from: 10, markup: 1.11, label: '10–19 boxes' },
     { from: 20, markup: 1.10, label: '20+ boxes' },
   ],
 };
-export const MIN_BOXES = 5;
+/**
+ * Every box price goes up 10% so the cut stays the same once GST is paid
+ * (Lachy, 1 Dec 2026). TCG Pack Bot isn't GST-registered yet, so bills show no
+ * GST line. Once it is: set this to 1, show prices "+ GST" and add a GST line
+ * to the bill instead, on the page as well.
+ */
+export const GST_ALLOWANCE = 1.10;
+export const MIN_PER_SET = 10;
 export const REGION_NAMES = { jp: 'Japanese', cn: 'Chinese' };
 
 // Japanese sets on offer. Every Chinese set with a price is offered (buildCN).
@@ -78,7 +85,9 @@ export function tierPrices(aud, tiers) {
     return t.markup > SHEET_MARKUP ? Math.ceil(cost * t.markup) : Math.round(cost * t.markup);
   });
   for (let i = 1; i < p.length; i += 1) p[i] = Math.min(p[i], p[i - 1]);
-  return p;
+  // The GST allowance on top, rounded up to the dollar. Through cents, so
+  // $100 x 1.1 comes out $110 and not $111 from floating point.
+  return p.map((v) => Math.ceil(Math.round(v * GST_ALLOWANCE * 100) / 100));
 }
 
 export function buildJP(rows) {
@@ -185,7 +194,7 @@ export function priceLines(lines, data) {
     cn: { boxes: boxes.cn, sub: sub('cn'), tierLabel: TIERS.cn[tier.cn].label },
     total: sub('jp') + sub('cn'),
     unpriced: priced.filter((l) => l.price == null).map((l) => l.name),
-    short: ['jp', 'cn'].filter((r) => boxes[r] > 0 && boxes[r] < MIN_BOXES),
+    short: priced.filter((l) => l.price != null && l.qty < MIN_PER_SET).map((l) => ({ name: l.name, qty: l.qty })),
   };
 }
 
