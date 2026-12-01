@@ -176,6 +176,8 @@ export function dashboardData(period = 'month') {
       stock: detail.stock,
       postage: detail.postage,
       fees: detail.fees,
+      gst: detail.gst,
+      gstAll: detail.gstAll,
       profit: detail.profit,
       expenses: detail.expenses,
       net: detail.net,

@@ -22,7 +22,7 @@ import {
   setProductShipping,
   updateProductStock,
 } from '../services/productService.js';
-import { PERIODS, money, profitFor } from '../services/profitService.js';
+import { gstPriceLine, PERIODS, money, profitFor } from '../services/profitService.js';
 import { handleDashboard } from '../dashboard/dashboard.js';
 import { syncWise } from '../services/wiseService.js';
 import { untaggedPayments } from '../services/moneyService.js';
@@ -609,12 +609,14 @@ const routes = {
 
     const guild = await client.guilds.fetch(config.guildId);
     const event = await syncSaleEvent(guild, sale);
+    const gstLine = gstPriceLine(product.price_cents, product.cost_cents, product.unit || 'box');
     return {
       text: `${isNew ? 'Created' : 'Updated'} ${product.name} and `
         + `${existing ? 'added it to the sale already queued that night' : 'scheduled the sale'}.`
         + (event.ok
           ? ` Event ${event.kept ? 'already there (made by hand, left alone)' : event.updated ? 'updated' : 'made'}.`
-          : ` No Discord event: ${event.reason}`),
+          : ` No Discord event: ${event.reason}`)
+        + (gstLine ? ` ${gstLine}` : ''),
       sale: saleSummary(sale),
       event: event.ok ? eventUrl(guild.id, event.event.id) : null,
     };

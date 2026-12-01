@@ -36,6 +36,7 @@ import { handleLabelCommand, labelAutocomplete } from '../handlers/labelEditor.j
 import {
   costAutocomplete, handleCostCommand, handleDashboardCommand, handleOrderSheetCommand, handleProfitCommand,
 } from '../handlers/profitCommands.js';
+import { gstPriceLine } from '../services/profitService.js';
 import { handleStreamCommand } from '../handlers/streamCommands.js';
 import { handleSupplierCommand } from '../handlers/supplierCommands.js';
 import { rebalanceParcel } from '../services/supplierService.js';
@@ -1459,11 +1460,13 @@ async function handleNewSale(interaction) {
   const startUnix = Math.floor(new Date(sale.start_at).getTime() / 1000);
   // The night's Discord event, made or brought up to date with what's on.
   const eventLine = saleEventLine(interaction.guild, await syncSaleEvent(interaction.guild, sale));
+  const gstLine = gstPriceLine(product.price_cents, product.cost_cents, product.unit || 'box');
 
   await interaction.editReply({
     content: `✅ **${isNew ? 'Created' : 'Updated'} ${product.name}** and `
       + `${existing ? 'added it to the sale already queued' : 'scheduled the sale'}.\n\n`
       + `**On that night:**\n${all.map((p) => `• ${p.display_name || p.name} — ${formatAud(p.price_cents)}/${p.unit || 'box'}, ${p.quantity_available} in stock`).join('\n')}\n\n`
+      + (gstLine ? `💰 ${product.display_name || product.name}: ${gstLine}\n` : '')
       + (readAttachments(sale).length
         ? `🖼️ ${readAttachments(sale).length} image${readAttachments(sale).length === 1 ? '' : 's'} on both posts\n`
         : '')

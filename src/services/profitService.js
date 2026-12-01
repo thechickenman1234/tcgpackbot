@@ -12,6 +12,9 @@ import { melbourneToUtc, ZONE } from './scheduleService.js';
  *   postage  the Label Pro label it took: standard or express, none for pickups
  *            (eBay orders always take one: postage is free to the buyer)
  *   fees     what eBay kept from an eBay order
+ *   GST      1/11 of what the buyer paid, on sales paid from GST_FROM (1 Dec
+ *            2026). A supplier-direct order only earns its cut, so only the
+ *            cut carries GST. Profit is after GST from that day.
  *   expenses anything else typed on the dashboard (packaging, fees), by date
  *
  * The one thing to remember is a product's cost. It starts as the estimate
@@ -130,12 +133,18 @@ export function shippedOlderOrders({ claimedBeforeIso, sinceIso = null, untilIso
 
 /** Adds a list of orders up into sales, costs and profit, overall and per product. */
 export function summarise(orders) {
-  const t = { orders: 0, units: 0, sales: 0, stock: 0, postage: 0, fees: 0, profit: 0, costedSales: 0, estimatedSales: 0 };
+  const t = {
+    orders: 0, units: 0, sales: 0, stock: 0, postage: 0, fees: 0, gst: 0, profit: 0, costedSales: 0, estimatedSales: 0,
+    gstAll: 0, // GST on every sale, costed or not: what to put aside
+  };
   const products = new Map();
   const missing = new Map();
+  const gstFrom = config.gstFrom ? midnight(config.gstFrom) : null;
 
   for (const o of orders) {
     const postage = labelCostFor(o);
+    const paidAt = o.paid_at || o.claimed_at;
+    const owesGst = Boolean(gstFrom && paidAt && paidAt >= gstFrom);
     t.orders += 1;
     t.units += o.quantity;
     t.sales += o.total_cents;
@@ -152,14 +161,20 @@ export function summarise(orders) {
       miss.orders += 1;
       missing.set(o.product_name, miss);
       p.costed = false;
+      // a direct order's cut needs its cost, so only a normal sale's GST is known here
+      if (owesGst && !o.direct) t.gstAll += Math.round(o.total_cents / 11);
       continue;
     }
     const stock = o.cost_each * o.quantity;
     const fees = o.fee_cents || 0;
-    const profit = o.total_cents - stock - postage - fees;
+    const before = o.total_cents - stock - postage - fees;
+    const gst = !owesGst ? 0 : o.direct ? Math.max(0, Math.round(before / 11)) : Math.round(o.total_cents / 11);
+    const profit = before - gst;
     t.stock += stock;
     t.postage += postage;
     t.fees += fees;
+    t.gst += gst;
+    t.gstAll += gst;
     t.profit += profit;
     t.costedSales += o.total_cents;
     p.profit += profit;
@@ -286,13 +301,15 @@ export function profitLines(s, { top = 8 } = {}) {
     `**Stock cost** ${money(-s.stock)}`,
     `**Postage** ${money(-s.postage)}`,
     ...(s.fees ? [`**eBay fees** ${money(-s.fees)}`] : []),
-    `**Profit** ${money(s.profit)}${s.margin == null ? '' : ` (${(s.margin * 100).toFixed(1)}% margin)`}`,
+    ...(s.gst ? [`**GST** ${money(-s.gst)} (1/11 of sales)`] : []),
+    `**Profit${s.gst ? ' after GST' : ''}** ${money(s.profit)}${s.margin == null ? '' : ` (${(s.margin * 100).toFixed(1)}% margin)`}`,
   ];
   if (s.expenses) lines.push(`**Other expenses** ${money(-s.expenses)}`, `**Profit after expenses** ${money(s.net)}`);
   if (s.estimatedSales) {
     const share = Math.round((s.estimatedSales / s.costedSales) * 100);
     lines.push(`_${share}% of this uses estimated costs. Put the real ones in on the dashboard._`);
   }
+  if (s.gstAll) lines.push(`🏦 **Put aside for GST:** ${money(s.gstAll)}`);
   const costed = s.products.filter((p) => p.costed);
   if (costed.length) {
     lines.push('', '**By product**');
@@ -308,4 +325,28 @@ export function profitLines(s, { top = 8 } = {}) {
     lines.push('Add their costs on the dashboard.');
   }
   return lines;
+}
+
+// ---------------------------------------------------------------- GST on a sale's price
+
+/**
+ * What one unit at this price leaves after GST, and the price that keeps
+ * `targetPct` once GST is out (cost x 1.1 for the margin x 1.1 for GST, in
+ * whole dollars). Null when GST isn't being counted or the cost is unknown.
+ */
+export function gstPriceCheck(priceCents, costCents, { targetPct = 10 } = {}) {
+  if (!config.gstFrom || !priceCents || costCents == null) return null;
+  const exGst = (priceCents * 10) / 11;
+  const profit = Math.round(exGst - costCents);
+  const pct = (profit / exGst) * 100;
+  const keep = Math.ceil((costCents * (1 + targetPct / 100) * 1.1) / 100) * 100;
+  return { profit, pct, keep, thin: pct < targetPct };
+}
+
+/** One line for the reply when a sale is queued: " After GST it makes $8.40 each (9%)." */
+export function gstPriceLine(priceCents, costCents, unit = 'box') {
+  const c = gstPriceCheck(priceCents, costCents);
+  if (!c) return '';
+  return `After GST it makes ${money(c.profit)} a ${unit} (${Math.round(c.pct)}%).`
+    + (c.thin ? ` ⚠️ Thin: ${money(c.keep)} a ${unit} keeps 10% after GST.` : '');
 }

@@ -16,8 +16,9 @@ import { asArray, ebayAccount, ebayApi, noteAccount, trading, xmlEscape } from '
  *             one off the listing; stock that arrives is added on the
  *             dashboard and the listing goes back up.
  *   price     his landed cost, plus his margin, plus postage, grossed up for
- *             eBay's fees, so every sale makes the margin he set. A typed
- *             price instead overrides it.
+ *             eBay's fees and GST (1/11 of the price, while config.gstFrom is
+ *             set), so every sale makes the margin he set. A typed price
+ *             instead overrides it.
  *
  * The cheapest Australian sellers are shown next to his price for
  * reference only, never copied: plenty of the cheapest boxes are fakes.
@@ -88,18 +89,21 @@ export function saveEbaySettings(input = {}) {
 
 // ---------------------------------------------------------------- the maths
 
-/** The price that makes `marginPct` on the cost after fees and postage, ending in .95. */
+// GST is 1/11 of what the buyer pays, from GST_FROM (Lachy, 1 Dec 2026).
+const gstShare = () => (config.gstFrom ? 1 / 11 : 0);
+
+/** The price that makes `marginPct` on the cost after fees, GST and postage, ending in .95. */
 export function marginPrice(costCents, { marginPct, postageCents, feePct, feeFlatCents }) {
   if (!costCents) return null;
   const net = costCents * (1 + marginPct / 100) + postageCents + feeFlatCents;
-  const gross = net / (1 - feePct / 100);
+  const gross = net / (1 - feePct / 100 - gstShare());
   return Math.ceil((gross + 5) / 100) * 100 - 5;
 }
 
-/** What one sale at `priceCents` leaves after eBay's cut, the postage and the box. */
+/** What one sale at `priceCents` leaves after eBay's cut, GST, the postage and the box. */
 export function profitAt(priceCents, costCents, { postageCents, feePct, feeFlatCents }) {
   if (!priceCents || !costCents) return null;
-  return Math.round(priceCents * (1 - feePct / 100) - feeFlatCents - postageCents - costCents);
+  return Math.round(priceCents * (1 - feePct / 100 - gstShare()) - feeFlatCents - postageCents - costCents);
 }
 
 function terms(row, s = ebaySettings()) {

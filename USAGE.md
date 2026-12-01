@@ -316,7 +316,10 @@ Profit is worked out from what the bot already knows, so nothing is typed in per
 - **Stock cost**: the product's cost per unit x quantity. It starts as the **estimate** from the quote (Claude adds it when it queues a sale, or `cost` on `/newsale`). When the real figure is known (bulk discounts, the actual freight), type it on the dashboard as the **real cost**: it replaces the estimate on every order of that batch. A total works too: `3524/40` is 3524 dollars over 40 boxes.
 - **Postage**: the Label Pro label each order took, $4 standard or $6.50 express (`LABEL_COST_STANDARD` / `LABEL_COST_EXPRESS` to change). Orders with no shipping take no label.
 - **eBay fees**: what eBay kept from each eBay order. eBay orders always count a label, since postage is free to the buyer.
+- **GST**: 1/11 of what the buyer paid, on every sale paid from `GST_FROM` (default 1 Dec 2026, Melbourne time; Lachy: sales are over $75k a year, so GST is owed). A supplier-direct order only earns its cut, so only the cut carries GST. Profit is after GST from that day, and so is the profit split. /profit, the Monday brief and the dashboard also show **Put aside for GST**: the GST on every sale in the period, costed or not. Move `GST_FROM` if the tax agent backdates the registration, or set it to `off` to stop.
 - Lachy's own test orders are left out (`PROFIT_EXCLUDE_BUYERS`).
+
+**Prices after GST:** queuing a sale (`/newsale` or the ops door) with a known cost replies with what each unit makes after GST, and flags it as thin under 10%, with the price that keeps 10% (cost x 1.1 x 1.1). eBay's margin price is grossed up for GST as well. Wholesale prices carry their own 10% (see Wholesale orders).
 
 A product with no cost is never guessed: its sales show apart under "Not counted yet" until `/cost` is set.
 

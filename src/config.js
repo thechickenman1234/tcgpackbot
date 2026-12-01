@@ -131,4 +131,10 @@ export const config = {
   profitSplitFrom: /^\d{4}-\d{2}-\d{2}$/.test(optional('PROFIT_SPLIT_FROM', '').trim())
     ? optional('PROFIT_SPLIT_FROM', '').trim()
     : null,
+  // GST counts as a cost on every sale paid from this Melbourne date (Lachy,
+  // 1 Dec 2026: sales are over $75k a year, so GST is owed). Move it if the tax
+  // agent backdates the registration; set it to "off" to stop counting GST.
+  gstFrom: /^\d{4}-\d{2}-\d{2}$/.test(optional('GST_FROM', '2026-12-01').trim())
+    ? optional('GST_FROM', '2026-12-01').trim()
+    : null,
 };
