@@ -149,12 +149,16 @@ export function saleNumber(title) {
   return m ? Number(m[1]) : null;
 }
 
-/** A listing title without its "#N", lower case, words only: "30th Coin Set #3" -> "30th coin set". */
+/**
+ * A listing title without its "#N" (Whatnot adds one to every sale, and a
+ * listing already called "Item on screen #58" sells as "Item on screen #58 #60"),
+ * lower case, words only: "30th Coin Set #3" -> "30th coin set".
+ */
 export function titleKey(title) {
   return String(title || '')
-    .replace(/#\s*\d+\s*$/, '')
+    .replace(/(\s*#\s*\d+)+\s*$/, '')
     .toLowerCase()
-    .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 }
@@ -163,36 +167,51 @@ export function titleKey(title) {
 export const isUnnamed = (title) => /^item on screen$/.test(titleKey(title)) || !titleKey(title);
 
 const words = (s) => titleKey(s).split(' ').filter(Boolean);
-const BIG_UNITS = /^(box|case|display|bundle|etb)$/i;
+// Words that say a lot is one pack or card. Most bot products are boxes (and
+// their unit is often just the default "box"), so a title saying "pack" only
+// matches a product that says "pack" too.
+const SMALL = /^(pack|packs|single|singles|card|cards)$/;
+// A lot that sold for under a fifth of a product's cost is a piece of it (a
+// pack of a box, a giveaway), not the whole thing.
+const MIN_SHARE_OF_COST = 0.2;
+
+function fits(p, titleWords, priceCents) {
+  const own = new Set([...words(p.name), ...words(p.display_name), ...words(p.unit)]);
+  if ([...titleWords].some((w) => SMALL.test(w) && !own.has(w))) return false;
+  if (priceCents != null && p.cost_cents > 0 && priceCents < p.cost_cents * MIN_SHARE_OF_COST) return false;
+  return true;
+}
 
 /**
  * Which bot product a lot is. In order:
  *   1. "Item on screen #N": none (it's set by hand).
  *   2. A saved match for the title (POST /ops/whatnot/match): that product,
  *      or a fixed cost per lot, with how much of the product one lot is.
+ *      Lachy's own choice, so the checks below don't apply.
  *   3. A product whose name (or long name) is the title.
  *   4. The product whose every name word is in the title, the one with the
- *      most words, if exactly one has that many. A box product only matches a
- *      title that says box, so "30th pack" never costs a whole box.
+ *      most words, if exactly one has that many.
+ * Steps 3 and 4 skip a product when the lot is plainly a piece of it: the
+ * title says pack/single/card and the product doesn't, or the lot sold for
+ * under a fifth of the product's cost (a giveaway pack from a $138 box).
+ * Unmatched is better than a wrong cost. `priceCents` is one unit's price.
  * Returns { productId, units, costCents, by } or null.
  */
-export function matchTitle(title, products, maps = new Map()) {
+export function matchTitle(title, products, maps = new Map(), { priceCents = null } = {}) {
   if (isUnnamed(title)) return null;
   const key = titleKey(title);
   const saved = maps.get(key);
   if (saved) {
     return { productId: saved.product_id ?? null, units: saved.units ?? 1, costCents: saved.cost_cents ?? null, by: 'map' };
   }
-  const usable = products.filter((p) => !/^ebay /i.test(p.name || ''));
+  const titleWords = new Set(words(title));
+  const usable = products.filter((p) => !/^ebay /i.test(p.name || '') && fits(p, titleWords, priceCents));
   const exact = usable.find((p) => titleKey(p.name) === key || (p.display_name && titleKey(p.display_name) === key));
   if (exact) return { productId: exact.id, units: 1, costCents: null, by: 'auto' };
 
-  const titleWords = new Set(words(title));
-  const saysBig = [...titleWords].some((w) => BIG_UNITS.test(w));
   let best = [];
   let bestLen = 0;
   for (const p of usable) {
-    if (BIG_UNITS.test(p.unit || '') && !saysBig) continue;
     for (const name of [p.name, p.display_name].filter(Boolean)) {
       const w = words(name);
       if (!w.length || !w.every((x) => titleWords.has(x))) continue;

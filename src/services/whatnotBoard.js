@@ -46,7 +46,7 @@ function lotProduct(l) {
   if (l.matched_by === 'map' && l.map_title) return l.map_title;
   if (l.product_id != null && (l.product_display || l.product_name)) return l.product_display || l.product_name;
   if (/^item on screen$/.test(l.title_key || '') || !l.title_key) return 'Item on screen (not named)';
-  return String(l.title || '').replace(/\s*#\s*\d+\s*$/, '');
+  return String(l.title || '').replace(/(\s*#\s*\d+)+\s*$/, '');
 }
 const groupKey = (l) => {
   if (l.matched_by === 'map' && l.map_title) return `m${l.title_key}`;
@@ -267,7 +267,7 @@ export function whatnotStatus(now = new Date()) {
     lotsOnFeeModel: count(`SELECT COUNT(*) AS n FROM whatnot_lots l JOIN whatnot_orders o ON o.id = l.order_id WHERE ${LIVE} AND l.fees_real = 0`),
     lotsWithoutCost: count(`SELECT COUNT(*) AS n FROM whatnot_lots l JOIN whatnot_orders o ON o.id = l.order_id WHERE ${LIVE} AND l.cost_cents IS NULL`),
     itemsWaiting: count('SELECT COUNT(*) AS n FROM whatnot_orders WHERE items_at IS NULL'),
-    unmatched: unmatched.map((u) => ({ title: String(u.title || '').replace(/\s*#\s*\d+\s*$/, ''), lots: u.n })),
+    unmatched: unmatched.map((u) => ({ title: String(u.title || '').replace(/(\s*#\s*\d+)+\s*$/, ''), lots: u.n })),
     report: {
       backfilled: Boolean(report.backfilled),
       waiting: report.pending ? { since: report.pending.requestedAt } : null,

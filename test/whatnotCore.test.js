@@ -147,6 +147,26 @@ test('titles: a pack never matches a box product, and a tie matches nothing', ()
   assert.equal(matchTitle('big coin set #1', tie), null); // both fit equally: left for a hand match
 });
 
+test('titles: "Item on screen #58 #60" (a numbered listing, numbered again by Whatnot)', () => {
+  assert.equal(titleKey('Item on screen #58 #60'), 'item on screen');
+  assert.equal(saleNumber('Item on screen #58 #60'), 60);
+  assert.equal(matchTitle('ITEM ON SCREEN #58 #60', PRODUCTS), null);
+  assert.equal(titleKey('Entertainment card #2 #2'), 'entertainment card');
+});
+
+test('titles: a giveaway or a piece of a box never takes the whole box\'s cost', () => {
+  // Live data, 15 Nov: a giveaway pack titled "Storm" matched the $138 Storm box.
+  const boxes = [{ id: 9, name: 'storm', unit: 'box', cost_cents: 13800 }, { id: 10, name: 'mega dream', unit: 'box', cost_cents: 11900 }];
+  assert.equal(matchTitle('Storm', boxes, new Map(), { priceCents: 0 }), null);
+  assert.equal(matchTitle('mega dream', boxes, new Map(), { priceCents: 900 }), null);
+  assert.equal(matchTitle('Storm pack #3', boxes, new Map(), { priceCents: 15000 }), null); // says pack, the box doesn't
+  // The whole box sold: fine, even below cost.
+  assert.equal(matchTitle('Storm', boxes, new Map(), { priceCents: 9000 }).productId, 9);
+  // A saved match is Lachy's own choice: no checks.
+  const maps = new Map([['storm', { product_id: 9, units: 1 / 30, cost_cents: null }]]);
+  assert.equal(matchTitle('Storm #4', boxes, maps, { priceCents: 0 }).productId, 9);
+});
+
 test('titles: a saved match wins, with how much of the product one lot is', () => {
   const maps = new Map([
     ['chinese 30th pack', { product_id: 3, units: 0.05, cost_cents: null }],

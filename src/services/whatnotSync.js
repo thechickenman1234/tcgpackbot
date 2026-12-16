@@ -423,7 +423,7 @@ export function refreshLots(now = new Date()) {
   }
   const update = db.prepare(`
     UPDATE whatnot_lots SET product_id = ?, units = ?, lot_cost_cents = ?, unit_cost_cents = ?, matched_by = ?,
-      fee_cents = ?, fee_detail = ?, cost_cents = ?, profit_cents = ?
+      fee_cents = ?, fee_detail = ?, cost_cents = ?, profit_cents = ?, title_key = ?, sale_number = ?
     WHERE id = ?
   `);
   let matched = 0;
@@ -437,7 +437,7 @@ export function refreshLots(now = new Date()) {
       lots.forEach((l, i) => {
         let { product_id: productId, units, lot_cost_cents: lotCost, unit_cost_cents: unitCost, matched_by: by } = l;
         if (by !== 'hand') {
-          const m = matchTitle(l.title, products, maps);
+          const m = matchTitle(l.title, products, maps, { priceCents: Math.round(l.price_cents / (l.quantity || 1)) });
           const next = m?.productId ?? null;
           if (next !== productId) unitCost = null;
           productId = next;
@@ -460,7 +460,8 @@ export function refreshLots(now = new Date()) {
         const profit = cost == null ? null : l.price_cents - fee - (l.postage_cents || 0) - cost;
         if (productId != null || lotCost != null) matched += 1;
         if (cost != null) costed += 1;
-        update.run(productId, units || 1, lotCost, unitCost, by, fee, detail, cost, profit, l.id);
+        // The key is worked out again too, so a lot saved under an older rule groups right.
+        update.run(productId, units || 1, lotCost, unitCost, by, fee, detail, cost, profit, titleKey(l.title), saleNumber(l.title), l.id);
       });
     }
   })();
@@ -508,7 +509,7 @@ export function saveTitleMatch(title, { productId = null, units = 1, costCents =
   getDb().prepare(`
     INSERT INTO whatnot_title_map (title_key, title, product_id, units, cost_cents, created_at) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(title_key) DO UPDATE SET title = excluded.title, product_id = excluded.product_id, units = excluded.units, cost_cents = excluded.cost_cents
-  `).run(key, String(title).replace(/\s*#\s*\d+\s*$/, '').trim(), productId, units || 1, costCents, now.toISOString());
+  `).run(key, String(title).replace(/(\s*#\s*\d+)+\s*$/, '').trim(), productId, units || 1, costCents, now.toISOString());
   refreshLots(now);
   return { key, lots: getDb().prepare('SELECT COUNT(*) AS n FROM whatnot_lots WHERE title_key = ?').get(key).n };
 }
