@@ -1,0 +1,75 @@
+{
+  "data": [
+    {
+      "id": "1100",
+      "url": "https://www.whatnot.com/dashboard/orders/1100",
+      "status": "completed",
+      "failure_reason": null,
+      "show_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "transaction_type": "auction",
+      "buyer": {
+        "id": "9100",
+        "username": "pikachu_pete",
+        "display_name": "Real Name Not Kept"
+      },
+      "amounts": {
+        "subtotal": {
+          "amount": "21",
+          "currency": "AUD"
+        },
+        "shipping": {
+          "amount": "6.50",
+          "currency": "AUD"
+        },
+        "tax": {
+          "amount": "0",
+          "currency": "AUD"
+        },
+        "applied_discount": null,
+        "total": {
+          "amount": "27.50",
+          "currency": "AUD"
+        }
+      },
+      "created_at": "2026-11-25T09:30:00.000Z",
+      "updated_at": "2026-11-25T09:30:00.000Z",
+      "cancelled_at": null
+    },
+    {
+      "id": "1099",
+      "url": "https://www.whatnot.com/dashboard/orders/1099",
+      "status": "completed",
+      "failure_reason": null,
+      "show_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "transaction_type": "buy_it_now",
+      "buyer": {
+        "id": "9099",
+        "username": "old_timer",
+        "display_name": "Real Name Not Kept"
+      },
+      "amounts": {
+        "subtotal": {
+          "amount": "15",
+          "currency": "AUD"
+        },
+        "shipping": {
+          "amount": "6.50",
+          "currency": "AUD"
+        },
+        "tax": {
+          "amount": "0",
+          "currency": "AUD"
+        },
+        "applied_discount": null,
+        "total": {
+          "amount": "21.50",
+          "currency": "AUD"
+        }
+      },
+      "created_at": "2026-11-25T09:10:00.000Z",
+      "updated_at": "2026-11-25T09:10:00.000Z",
+      "cancelled_at": null
+    }
+  ],
+  "next_cursor": null
+}

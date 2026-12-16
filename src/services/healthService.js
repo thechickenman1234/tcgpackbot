@@ -6,6 +6,7 @@ import { wiseStatus } from './wiseService.js';
 import { checkChat, listPosts } from './zernioService.js';
 import { openWholesaleOrders } from './wholesaleOrders.js';
 import { ebayAccount, ebayKeys } from './ebayService.js';
+import { whatnotConnected } from './whatnotService.js';
 
 /**
  * Is every part still working? The website forms went a month without
@@ -186,6 +187,14 @@ export async function healthReport({ now = new Date(), fresh = false } = {}) {
     items.push(item('ebay', 'eBay', long ? 'bad' : 'warn', `Sync failed: ${eb.error}`,
       long ? 'Press Sync now in the eBay section. If it fails again, the eBay keys or the connection have changed.' : 'Usually passes by itself.', 'sync'));
   } else items.push(item('ebay', 'eBay', 'ok', eb?.okAt ? `Synced ${ago(eb.okAt, now)}${account.username ? ` as ${account.username}` : ''}` : 'Connected, first sync on its way'));
+
+  const wn = notes.whatnot;
+  if (!whatnotConnected()) items.push(item('whatnot', 'Whatnot', 'off', 'Not set up yet (WHATNOT_TOKEN goes on Railway)'));
+  else if (failing(wn)) {
+    const long = !wn.okAt || now.getTime() - Date.parse(wn.okAt) > 2 * HOUR;
+    items.push(item('whatnot', 'Whatnot', long ? 'bad' : 'warn', `Sync failed: ${wn.error}`,
+      long ? 'Check WHATNOT_TOKEN on Railway is still live (whatnot.com/dashboard/developer, Personal access tokens).' : 'Usually passes by itself.', 'sync'));
+  } else items.push(item('whatnot', 'Whatnot', 'ok', wn?.okAt ? `Synced ${ago(wn.okAt, now)}` : 'Token set, first sync on its way'));
 
   const missed = failedScheduled(now);
   items.push(missed.length

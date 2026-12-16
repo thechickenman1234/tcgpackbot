@@ -115,6 +115,11 @@ export const config = {
   ebayVerifyToken: optional('EBAY_VERIFY_TOKEN', '').trim(),
   // How eBay names the carrier on a tracking number (Label Pro labels are Australia Post).
   ebayCarrier: optional('EBAY_CARRIER', 'AustraliaPost').trim(),
+  // Whatnot (whatnotService): Lachy's read-only personal access token from
+  // whatnot.com/dashboard/developer, and the webhook secret ("wn_wh_...") from
+  // its Webhooks tab. Off until the token is set. Never logged.
+  whatnotToken: optional('WHATNOT_TOKEN', '').trim(),
+  whatnotWebhookSecret: optional('WHATNOT_WEBHOOK_SECRET', '').trim(),
   // Accounts whose orders are tests, never sales (Lachy's own), left out of /profit.
   profitExcludeBuyerIds: optional('PROFIT_EXCLUDE_BUYERS', '315063309550354434')
     .split(',').map((s) => s.trim()).filter(Boolean),

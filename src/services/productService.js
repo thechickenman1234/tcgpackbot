@@ -90,11 +90,15 @@ export function setProductCost(productId, costCents, { actual = false, fix = fal
   db.transaction(() => {
     if (fix) {
       db.prepare('UPDATE orders SET unit_cost_cents = NULL, unit_cost_actual = NULL WHERE product_id = ?').run(productId);
+      // Whatnot lots follow the same rule as orders (whatnotSync).
+      db.prepare('UPDATE whatnot_lots SET unit_cost_cents = NULL WHERE product_id = ?').run(productId);
     } else if (!actual && product.cost_cents != null && (product.cost_cents !== costCents || product.cost_actual)) {
       db.prepare(`
         UPDATE orders SET unit_cost_cents = ?, unit_cost_actual = ?
         WHERE product_id = ? AND unit_cost_cents IS NULL
       `).run(product.cost_cents, product.cost_actual, productId);
+      db.prepare('UPDATE whatnot_lots SET unit_cost_cents = ? WHERE product_id = ? AND unit_cost_cents IS NULL')
+        .run(product.cost_cents, productId);
     }
     db.prepare('UPDATE products SET cost_cents = ?, cost_actual = ?, updated_at = ? WHERE id = ?')
       .run(costCents, actual ? 1 : 0, nowIso(), productId);

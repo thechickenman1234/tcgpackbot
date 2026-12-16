@@ -1,0 +1,80 @@
+{
+  "0b6f3c1e-8a52-4d2e-9f7a-3c5d1e2f4a6b": {
+    "show_id": "0b6f3c1e-8a52-4d2e-9f7a-3c5d1e2f4a6b",
+    "title": "$1 STARTS \u2022 CHINESE POK\u00c9MON PACKS",
+    "start_time": "2026-12-13T09:02:00.000Z",
+    "started_by_username": "hayden",
+    "calculation_status": "GENERATED",
+    "sales": {
+      "amount": "46",
+      "currency": "AUD"
+    },
+    "estimated_earnings": {
+      "amount": "41.20",
+      "currency": "AUD"
+    },
+    "orders_count": 3,
+    "average_order_value": {
+      "amount": "15.33",
+      "currency": "AUD"
+    },
+    "giveaway_orders_count": 1,
+    "giveaway_spend": {
+      "amount": "0",
+      "currency": "AUD"
+    },
+    "show_impression_count": 900,
+    "show_clickthrough_rate": 4.1,
+    "buyers_count": 2,
+    "first_time_buyers_count": 1,
+    "returning_buyers_count": 1,
+    "giveaway_winners_count": 1,
+    "first_time_giveaway_winners_count": 1,
+    "returning_giveaway_winners_count": 0,
+    "buyer_shares_count": 0,
+    "stream_minutes": 120,
+    "max_concurrent_viewers": 34,
+    "total_views": 400,
+    "distinct_viewers_count": 210,
+    "average_rating": null
+  },
+  "7c9e6679-7425-40de-944b-e07fc1f90ae7": {
+    "show_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "title": "$1 STARTS ONLY! 30TH COIN SET",
+    "start_time": "2026-11-25T09:00:00.000Z",
+    "started_by_username": null,
+    "calculation_status": "GENERATED",
+    "sales": {
+      "amount": "46",
+      "currency": "AUD"
+    },
+    "estimated_earnings": {
+      "amount": "41.20",
+      "currency": "AUD"
+    },
+    "orders_count": 3,
+    "average_order_value": {
+      "amount": "15.33",
+      "currency": "AUD"
+    },
+    "giveaway_orders_count": 1,
+    "giveaway_spend": {
+      "amount": "0",
+      "currency": "AUD"
+    },
+    "show_impression_count": 900,
+    "show_clickthrough_rate": 4.1,
+    "buyers_count": 2,
+    "first_time_buyers_count": 1,
+    "returning_buyers_count": 1,
+    "giveaway_winners_count": 1,
+    "first_time_giveaway_winners_count": 1,
+    "returning_giveaway_winners_count": 0,
+    "buyer_shares_count": 0,
+    "stream_minutes": 157,
+    "max_concurrent_viewers": 20,
+    "total_views": 400,
+    "distinct_viewers_count": 150,
+    "average_rating": null
+  }
+}

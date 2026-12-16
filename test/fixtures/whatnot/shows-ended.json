@@ -1,0 +1,31 @@
+{
+  "data": [
+    {
+      "id": "0b6f3c1e-8a52-4d2e-9f7a-3c5d1e2f4a6b",
+      "title": "$1 STARTS \u2022 CHINESE POK\u00c9MON PACKS",
+      "url": "https://www.whatnot.com/dashboard/lives/edit/0b6f3c1e-8a52-4d2e-9f7a-3c5d1e2f4a6b",
+      "description": null,
+      "status": "ended",
+      "visibility": "public",
+      "scheduled_start_at": "2026-12-13T09:00:00.000Z",
+      "ended_at": "2026-12-13T11:00:00.000Z",
+      "thumbnail": null,
+      "created_at": "2026-12-10T01:00:00.000Z",
+      "updated_at": "2026-12-13T11:00:00.000Z"
+    },
+    {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "title": "$1 STARTS ONLY! 30TH COIN SET",
+      "url": "https://www.whatnot.com/dashboard/lives/edit/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "description": null,
+      "status": "ended",
+      "visibility": "public",
+      "scheduled_start_at": "2026-11-25T09:00:00.000Z",
+      "ended_at": "2026-11-25T11:37:00.000Z",
+      "thumbnail": null,
+      "created_at": "2026-11-20T01:00:00.000Z",
+      "updated_at": "2026-11-25T11:37:00.000Z"
+    }
+  ],
+  "next_cursor": null
+}

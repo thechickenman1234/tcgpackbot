@@ -33,6 +33,7 @@ import { startReelReminderJob } from './handlers/reelLoop.js';
 import { reportBuyerRoleStatus } from './services/buyerRoleService.js';
 import { startOpsServer } from './ops/opsServer.js';
 import { startEbayJob } from './jobs/ebaySync.js';
+import { startWhatnotJob } from './jobs/whatnotSync.js';
 
 initDatabase();
 
@@ -81,6 +82,7 @@ client.once('ready', async () => {
   startMemberSnapshotJob(client);
   startWiseSyncJob();
   startEbayJob(client);
+  startWhatnotJob();
   startOpsServer(client);
   await reportBuyerRoleStatus(client);
 });

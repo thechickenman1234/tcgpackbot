@@ -529,5 +529,96 @@ export function initDatabase() {
   ensureColumn('orders', 'page_token', 'TEXT');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_page_token ON orders(page_token)');
 
+  // Whatnot live shows (whatnotSync): each show, each order and each lot sold
+  // (an order's line item), with the bot product it was and its profit. Buyers
+  // are kept by Whatnot username only, never a name or address.
+  //   whatnot_title_map  a listing title -> product (or a fixed cost per lot),
+  //                      and how much of the product one lot is (a pack of a box)
+  //   whatnot_events     webhook ids already handled, so a retry runs once
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS whatnot_shows (
+      id TEXT PRIMARY KEY,
+      title TEXT,
+      status TEXT,
+      url TEXT,
+      scheduled_start TEXT,
+      started_at TEXT,
+      ended_at TEXT,
+      started_by TEXT,
+      stream_minutes INTEGER,
+      peak_viewers INTEGER,
+      distinct_viewers INTEGER,
+      total_views INTEGER,
+      wn_sales_cents INTEGER,
+      wn_earnings_cents INTEGER,
+      analytics_status TEXT,
+      analytics TEXT,
+      analytics_at TEXT,
+      synced_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS whatnot_orders (
+      id TEXT PRIMARY KEY,
+      show_id TEXT,
+      status TEXT,
+      transaction_type TEXT,
+      buyer TEXT,
+      subtotal_cents INTEGER NOT NULL DEFAULT 0,
+      shipping_cents INTEGER NOT NULL DEFAULT 0,
+      tax_cents INTEGER NOT NULL DEFAULT 0,
+      discount_cents INTEGER NOT NULL DEFAULT 0,
+      total_cents INTEGER NOT NULL DEFAULT 0,
+      currency TEXT,
+      url TEXT,
+      created_at TEXT,
+      updated_at TEXT,
+      cancelled_at TEXT,
+      items_at TEXT,
+      synced_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS whatnot_lots (
+      id TEXT PRIMARY KEY,
+      order_id TEXT NOT NULL,
+      show_id TEXT,
+      title TEXT,
+      title_key TEXT,
+      sale_number INTEGER,
+      sku TEXT,
+      buyer TEXT,
+      quantity INTEGER NOT NULL DEFAULT 1,
+      price_cents INTEGER NOT NULL DEFAULT 0,
+      fee_cents INTEGER,
+      fees_real INTEGER NOT NULL DEFAULT 0,
+      fee_detail TEXT,
+      postage_cents INTEGER NOT NULL DEFAULT 0,
+      product_id INTEGER,
+      units REAL NOT NULL DEFAULT 1,
+      lot_cost_cents INTEGER,
+      unit_cost_cents INTEGER,
+      matched_by TEXT,
+      cost_cents INTEGER,
+      profit_cents INTEGER,
+      created_at TEXT,
+      synced_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS whatnot_title_map (
+      title_key TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      product_id INTEGER,
+      units REAL NOT NULL DEFAULT 1,
+      cost_cents INTEGER,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS whatnot_events (
+      id TEXT PRIMARY KEY,
+      type TEXT,
+      received_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_whatnot_orders_created ON whatnot_orders(created_at);
+    CREATE INDEX IF NOT EXISTS idx_whatnot_orders_show ON whatnot_orders(show_id);
+    CREATE INDEX IF NOT EXISTS idx_whatnot_lots_order ON whatnot_lots(order_id);
+    CREATE INDEX IF NOT EXISTS idx_whatnot_lots_show ON whatnot_lots(show_id);
+    CREATE INDEX IF NOT EXISTS idx_whatnot_lots_buyer ON whatnot_lots(buyer);
+  `);
+
   return db;
 }

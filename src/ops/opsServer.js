@@ -37,6 +37,15 @@ import { buildBrief } from '../jobs/dailyBrief.js';
 import { ebayBoard } from '../services/ebayBoard.js';
 import { runEbaySync } from '../jobs/ebaySync.js';
 import { handleEbayDoors } from './ebayDoors.js';
+import { handleWhatnotHook } from './whatnotDoors.js';
+import { runWhatnotSync } from '../jobs/whatnotSync.js';
+import { whatnotConnected, whatnotMe } from '../services/whatnotService.js';
+import {
+  findLots, removeTitleMatch, saveTitleMatch, setLotByHand, titleMatches,
+} from '../services/whatnotSync.js';
+import {
+  buyersBoard, findShow as findWhatnotShow, productBoard, showBoard, showsBoard, whatnotStatus,
+} from '../services/whatnotBoard.js';
 import { getOrderByToken, openWholesaleOrders, orderCode } from '../services/wholesaleOrders.js';
 import {
   handleInstagramDm, postFormAlert, startOrderFromText, startOrderFromWebsite,
@@ -486,6 +495,34 @@ function saleTimes({ date, start = '20:00', end = '00:00', announce = '19:00' })
   return { startAt, endAt, announceAt };
 }
 
+/** A Whatnot match or lot from a request: { product, split | units } or { cost } (A$ per lot). */
+function whatnotCostFrom(body) {
+  if (body.cost !== undefined && body.cost !== null && body.cost !== '') {
+    const cost = Number(body.cost);
+    if (!(cost >= 0)) fail('cost is A$ per lot, e.g. 4.62.');
+    return { productId: null, units: 1, costCents: Math.round(cost * 100) };
+  }
+  const product = findProductByName(String(body.product ?? '').trim());
+  if (!product) fail('No product by that name. GET /ops/products lists them, or send cost instead.');
+  let units = 1;
+  if (body.split !== undefined) {
+    const split = Number(body.split);
+    if (!(split > 0)) fail('split is how many lots one product makes, e.g. 20 packs in a box.');
+    units = 1 / split;
+  } else if (body.units !== undefined) {
+    units = Number(body.units);
+    if (!(units > 0)) fail('units must be above 0.');
+  }
+  return { productId: product.id, units, costCents: null, productName: product.name, costEach: product.cost_cents };
+}
+
+function describeWhatnotCost(how) {
+  if (how.costCents != null) return `${money(how.costCents)} a lot`;
+  const share = how.units === 1 ? '' : how.units < 1 ? `1/${Math.round(1 / how.units)} of ` : `${how.units} x `;
+  const each = how.costEach == null ? ' (that product has no cost yet)' : ` (${money(Math.round(how.costEach * how.units))} a lot)`;
+  return `${share}${how.productName}${each}`;
+}
+
 const routes = {
   'GET /ops/health': async () => ({ text: 'Bot is up.' }),
 
@@ -863,6 +900,102 @@ const routes = {
   /** The morning brief as it would go out now, without posting it. */
   'GET /ops/brief': async (client) => buildBrief(client),
 
+  /** Whatnot: connected or not, last sync, lots without a cost, titles with no product yet. */
+  'GET /ops/whatnot': async () => whatnotStatus(),
+
+  /** Checks WHATNOT_TOKEN by asking Whatnot whose it is (reads only): username, currency, country. */
+  'GET /ops/whatnot/check': async () => {
+    if (!whatnotConnected()) fail('WHATNOT_TOKEN is not set on Railway yet.');
+    const me = await whatnotMe().catch((err) => fail(`Whatnot turned the token down: ${err.message}`, 502));
+    return {
+      text: `The token works: @${me.username}, ${me.seller_currency}, ${me.country_code || 'no country'}${me.can_go_live ? ', can go live' : ''}.`,
+      username: me.username, currency: me.seller_currency, country: me.country_code, canGoLive: me.can_go_live,
+    };
+  },
+
+  /** Syncs Whatnot now: orders, lots, shows, stats, a step of the fee report, profit. */
+  'POST /ops/whatnot/sync': async () => {
+    const r = await runWhatnotSync({ full: true });
+    if (r.skipped) fail('WHATNOT_TOKEN is not set on Railway yet.');
+    return { text: r.errors.length ? `Whatnot synced with problems: ${r.errors.join('; ')}` : 'Whatnot synced.', report: r };
+  },
+
+  /** Every show, newest first: lots, sales, fees, cost, profit, per hour (?limit=30). */
+  'GET /ops/whatnot/shows': async (_client, _body, query) => showsBoard({ limit: query.get('limit') }),
+
+  /** One show in full (?id=<show id>, or latest): totals, every lot, per product, top buyers. */
+  'GET /ops/whatnot/show': async (_client, _body, query) => {
+    const board = showBoard(query.get('id') || 'latest');
+    if (!board) fail('No such show. GET /ops/whatnot/shows lists them.', 404);
+    return board;
+  },
+
+  /** Products by profit per lot: ?show=<id> or latest for one show, nothing for all shows. */
+  'GET /ops/whatnot/products': async (_client, _body, query) => {
+    const board = productBoard({ show: query.get('show') || null });
+    if (!board) fail('No such show. GET /ops/whatnot/shows lists them.', 404);
+    return board;
+  },
+
+  /** Buyers: lots, spend, shows, last seen (?show=, ?sort=spend|lots|recent, ?limit=, ?quiet=1 for gone 3+ weeks). */
+  'GET /ops/whatnot/buyers': async (_client, _body, query) => {
+    const board = buyersBoard({
+      show: query.get('show') || null, sort: query.get('sort') || 'spend', limit: query.get('limit'), quiet: query.get('quiet') === '1',
+    });
+    if (!board) fail('No such show. GET /ops/whatnot/shows lists them.', 404);
+    return board;
+  },
+
+  /** Saved title matches, and the titles still without a product. */
+  'GET /ops/whatnot/matches': async () => ({
+    matches: titleMatches().map((m) => ({
+      title: m.title, product: m.product_name, units: m.units, costEach: m.cost_cents == null ? null : m.cost_cents / 100, lots: m.lots,
+    })),
+    unmatched: whatnotStatus().unmatched,
+  }),
+
+  /**
+   * A listing title is always this product, for every lot with it, past and
+   * future: { title, product } with { split: 20 } when one lot is a twentieth
+   * of the product (a pack of a 20-pack box), or { title, cost } for a fixed
+   * cost per lot. { title, remove: true } forgets it.
+   */
+  'POST /ops/whatnot/match': async (_client, body) => {
+    const title = String(body.title || '').trim();
+    if (!title) fail('Give the listing title, e.g. "Chinese 30th pack".');
+    if (body.remove === true) {
+      return { text: removeTitleMatch(title) ? `"${title}" is matched by name again.` : `"${title}" had no saved match.` };
+    }
+    const how = whatnotCostFrom(body);
+    const saved = saveTitleMatch(title, how);
+    if (!saved) fail('That title has no words in it.');
+    return { text: `"${title}" is now ${describeWhatnotCost(how)} (${saved.lots} lots so far).`, ...saved };
+  },
+
+  /**
+   * One lot by hand, for "Item on screen #N": { show: <id> or "latest", sale: 12 }
+   * (add title if two lots share the number), { id: <lot id> } or { order: <order id> }, then
+   * { product, split } or { cost } as for a match. { clear: true } undoes it.
+   */
+  'POST /ops/whatnot/lot': async (_client, body) => {
+    let showId = null;
+    if (!body.id && !body.order) {
+      const s = findWhatnotShow(body.show || 'latest');
+      if (!s) fail('No such show. GET /ops/whatnot/shows lists them.', 404);
+      showId = s.id;
+    }
+    const lots = findLots({ id: body.id || null, orderId: body.order || null, showId, sale: body.sale ?? null, title: body.title || null });
+    if (!lots.length) fail('No lot matches that. GET /ops/whatnot/show lists the lots with their ids and sale numbers.', 404);
+    if (lots.length > 1 && !body.id && !body.order) fail(`${lots.length} lots have sale number ${body.sale}: ${lots.map((l) => `"${l.title}"`).join(', ')}. Add the title.`);
+    const how = body.clear === true ? { clear: true } : whatnotCostFrom(body);
+    const done = lots.map((l) => setLotByHand(l.id, how));
+    return {
+      text: `${done.map((l) => `"${l.title}"`).join(', ')}: ${body.clear === true ? 'back to matching by title' : describeWhatnotCost(how)}`
+        + `${done[0]?.profit_cents != null ? `, profit ${money(done.reduce((n, l) => n + l.profit_cents, 0))}` : ''}.`,
+      lots: done.map((l) => ({ id: l.id, title: l.title, cost: l.cost_cents == null ? null : l.cost_cents / 100, profit: l.profit_cents == null ? null : l.profit_cents / 100 })),
+    };
+  },
+
   /** The eBay side as the dashboard's eBay section shows it: connection, listings, orders, inbox. */
   'GET /ops/ebay': async () => ebayBoard(),
 
@@ -1041,6 +1174,7 @@ export function startOpsServer(client) {
     }
 
     if (key === 'POST /hooks/zernio') return handleZernioHook(client, req, res);
+    if (key === 'POST /whatnot/webhook') return handleWhatnotHook(req, res);
     if (url.pathname.startsWith('/ebay/') && await handleEbayDoors(client, req, res, url)) return undefined;
     if (await handleWebsite(client, req, res, url)) return undefined;
 

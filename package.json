@@ -6,7 +6,8 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "register-commands": "node src/registerCommands.js"
+    "register-commands": "node src/registerCommands.js",
+    "test": "node --test test/*.test.js"
   },
   "engines": {
     "node": ">=20"
