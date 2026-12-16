@@ -196,6 +196,13 @@ test('one show: totals, per hour, products, top buyers', () => {
   assert.equal(b.show.hours, 2);
   assert.equal(b.show.profitPerHour, 1.17);
   assert.equal(b.show.peakViewers, 34);
+  // Engagement from Whatnot's show stats, and the busiest 10 minutes of selling.
+  assert.deepEqual(
+    [b.show.engagement.impressions, b.show.engagement.clickthroughRate, b.show.engagement.shares, b.show.engagement.returningBuyers],
+    [900, 4.1, 0, 1],
+  );
+  assert.equal(b.show.engagement.buyersPer100Viewers, 1); // 2 buyers / 210 viewers
+  assert.equal(b.show.busiest10Minutes.lots, 1);
   assert.equal(b.lots[0].title, '30th coin set #3'); // newest first
   assert.equal(b.lots[0].n, 4);
 

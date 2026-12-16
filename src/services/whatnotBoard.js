@@ -209,6 +209,60 @@ export function findShow(id) {
     || null;
 }
 
+/**
+ * Whatnot's engagement numbers for a show (from /analytics/shows), plus two
+ * of ours: buyers per 100 viewers, and lots per 100 viewers.
+ */
+function engagement(s, lots) {
+  let a = {};
+  try {
+    a = JSON.parse(s.analytics || '{}') || {};
+  } catch {
+    a = {};
+  }
+  const per100 = (n, of) => (n != null && of ? Math.round((n / of) * 1000) / 10 : null);
+  const sold = lots.filter((l) => !isGiveaway(l)).length;
+  return {
+    peakViewers: s.peak_viewers ?? a.max_concurrent_viewers ?? null,
+    distinctViewers: s.distinct_viewers ?? a.distinct_viewers_count ?? null,
+    totalViews: s.total_views ?? a.total_views ?? null,
+    impressions: a.show_impression_count ?? null,
+    clickthroughRate: a.show_clickthrough_rate ?? null,
+    shares: a.buyer_shares_count ?? null,
+    buyers: a.buyers_count ?? null,
+    firstTimeBuyers: a.first_time_buyers_count ?? null,
+    returningBuyers: a.returning_buyers_count ?? null,
+    giveawayWinners: a.giveaway_winners_count ?? null,
+    averageRating: a.average_rating ?? null,
+    buyersPer100Viewers: per100(a.buyers_count, s.distinct_viewers),
+    lotsPer100Viewers: per100(sold, s.distinct_viewers),
+  };
+}
+
+/**
+ * The busiest stretch of selling: the 10 minutes with the most lots sold (then
+ * the most sales). Whatnot gives no minute-by-minute viewers or chat, so this
+ * is the show's peak by what people bought.
+ */
+function busiest(lots, windowMs = 10 * 60000) {
+  const sold = lots.filter((l) => !isGiveaway(l) && l.created_at).map((l) => ({ t: Date.parse(l.created_at), c: l.price_cents }))
+    .sort((a, b) => a.t - b.t);
+  let best = null;
+  let j = 0;
+  let cents = 0;
+  for (let i = 0; i < sold.length; i++) {
+    cents += sold[i].c;
+    while (sold[i].t - sold[j].t >= windowMs) cents -= sold[j++].c;
+    const n = i - j + 1;
+    if (!best || n > best.lots || (n === best.lots && cents > best.cents)) best = { from: sold[j].t, to: sold[i].t, lots: n, cents };
+  }
+  if (!best) return null;
+  return {
+    from: new Date(best.from).toISOString(), fromText: when(new Date(best.from).toISOString()),
+    lots: best.lots, sales: dollars(best.cents), minutes: Math.max(1, Math.round((best.to - best.from) / 60000)),
+  };
+}
+
 function showHead(s, lots, now) {
   const t = totals(lots);
   const hours = liveHours(s, lots, now);
@@ -229,6 +283,8 @@ function showHead(s, lots, now) {
     lotsPerHour: hours ? Math.round((t.lots / hours) * 10) / 10 : null,
     peakViewers: s.peak_viewers,
     distinctViewers: s.distinct_viewers,
+    engagement: engagement(s, lots),
+    busiest10Minutes: busiest(lots),
     whatnotSales: dollars(s.wn_sales_cents),
     whatnotEarnings: dollars(s.wn_earnings_cents),
     statsFinal: s.analytics_status === 'GENERATED',
@@ -293,10 +349,14 @@ export function showsBoard({ limit = 30, now = Date.now() } = {}) {
   `).all(Math.min(200, Math.max(1, Number(limit) || 30)));
   const rows = shows.map((s) => {
     const lots = liveLots('l.show_id = ?', [s.id]);
-    const { lots: n, giveaways, sales, fees, cost, profit, profitPerHour, profitPerLot, hours, peakViewers, host, startText, noCost, feesReal, buyers } = showHead(s, lots, now);
+    const {
+      lots: n, giveaways, sales, fees, cost, profit, profitPerHour, profitPerLot, hours, peakViewers, distinctViewers, engagement: e,
+      host, startText, noCost, feesReal, buyers,
+    } = showHead(s, lots, now);
     return {
       id: s.id, title: s.title, status: s.status, startText, host, hours, lots: n, giveaways, buyers, sales, fees, cost, profit,
-      profitPerHour, profitPerLot, peakViewers, noCost, feesReal: `${feesReal} of ${n + giveaways}`,
+      profitPerHour, profitPerLot, peakViewers, distinctViewers, clickthroughRate: e.clickthroughRate, shares: e.shares,
+      buyersPer100Viewers: e.buyersPer100Viewers, noCost, feesReal: `${feesReal} of ${n + giveaways}`,
     };
   });
   const off = liveLots('l.show_id IS NULL');
@@ -334,6 +394,8 @@ export function showBoard(id = 'latest', { now = Date.now() } = {}) {
   return {
     text: `${head.title || 'Show'}${head.startText ? `, ${head.startText}` : ''}: ${head.lots} lots, sales ${aud(head.sales)}, `
       + `profit ${aud(head.profit)}${head.profitPerHour != null ? ` (${aud(head.profitPerHour)} an hour)` : ''}`
+      + `${head.peakViewers != null ? `. Peak ${head.peakViewers} viewers, ${head.distinctViewers ?? '?'} in all` : ''}`
+      + `${head.busiest10Minutes ? `. Busiest 10 minutes from ${head.busiest10Minutes.fromText}: ${head.busiest10Minutes.lots} lots` : ''}`
       + `${head.noCost ? `. ${head.noCost} lot${head.noCost === 1 ? ' has' : 's have'} no cost yet, so profit leaves them out` : ''}.`,
     show: head,
     cancelled,
