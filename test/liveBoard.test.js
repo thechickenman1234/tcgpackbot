@@ -42,7 +42,7 @@ before(async () => {
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 beforeEach(() => {
-  for (const t of ['whatnot_shows', 'whatnot_orders', 'whatnot_lots', 'whatnot_title_map', 'products', 'bot_meta']) db.exec(`DELETE FROM ${t}`);
+  for (const t of ['whatnot_shows', 'whatnot_orders', 'whatnot_lots', 'whatnot_title_map', 'products', 'bot_meta', 'stream_notes']) db.exec(`DELETE FROM ${t}`);
 });
 
 function addShow(id, status, startedAgo, endedAgo = null) {
@@ -194,6 +194,85 @@ test('a show stuck on live never hides the real one', () => {
   assert.deepEqual([b.show.live, b.totals.packs, b.totals.profit, b.lastSaleAt], [true, 0, null, null]);
 });
 
+test('the hype meter runs only on air, against what past shows sold for', () => {
+  addShow('old', 'ended', 50 * HOUR, 48 * HOUR);
+  for (let i = 0; i < 3; i++) sell('old', `Moon Set pack #${i}`, 1000, 400, { ago: 49 * HOUR });
+  sell('old', 'Moon Set pack', 0, 400, { ago: 49 * HOUR, type: 'giveaway' });
+  assert.equal(live.liveScoreboard(NOW).hype, null);
+  addShow('now', 'live', HOUR);
+  assert.equal(live.liveScoreboard(NOW).hype.need, 3);
+  // Two packs in one sale are judged by the price of one.
+  sell('now', 'Moon Set pack #1', 3000, 400, { ago: 9 * MIN, qty: 2 });
+  sell('now', 'Item on screen #2', 9000, null, { ago: 8 * MIN });
+  sell('now', 'Moon Set pack #3', 1500, 400, { ago: 7 * MIN });
+  sell('now', 'Moon Set pack #4', 1500, 400, { ago: 6 * MIN });
+  const { hype } = live.liveScoreboard(NOW);
+  assert.deepEqual([hype.zone, hype.noUsual, hype.old], ['hot', 1, false]);
+
+  // A typed price covers a pack no past show has sold, under either of its names.
+  assert.equal(live.saveUsual('Item on screen', 900), false);
+  live.saveUsual('Sun Set booster pack', 900);
+  sell('now', 'Sun Set pack #5', 300, 100, { ago: 5 * MIN });
+  sell('now', 'Sun Set pack #6', 300, 100, { ago: 4 * MIN });
+  sell('now', 'Sun Set pack #7', 300, 100, { ago: 3 * MIN });
+  assert.equal(live.liveScoreboard(NOW).hype.zone, 'cold');
+  live.saveUsual('Sun Set pack', null);
+  assert.deepEqual(live.typedUsual(), {});
+});
+
+test('a tapped pack names the sales whose listing has no name, until it runs out or another pack sells', () => {
+  addShow('old', 'ended', 50 * HOUR, 48 * HOUR);
+  for (let i = 0; i < 3; i++) sell('old', `Moon Set pack #${i}`, 1000, 400, { ago: 49 * HOUR });
+  assert.equal(live.tapNote('pack', 'moon set', NOW).status, 409); // nothing on air
+  addShow('now', 'live', 3 * HOUR);
+  sell('now', 'Item on screen #1', 2000, null, { ago: 100 * MIN }); // before any tap
+  assert.deepEqual(live.liveScoreboard(NOW).room, { bidders: null, chat: null, viewers: null, pack: null, packs: [{ id: 'moon set', name: 'Moon Set pack' }] });
+  assert.equal(live.tapNote('pack', 'made up', NOW).status, 400);
+  assert.equal(live.tapNote('pack', 'moon set', NOW - 90 * MIN).text, 'Saved.');
+  for (const ago of [80, 70, 60]) sell('now', 'Item on screen #2', 2000, null, { ago: ago * MIN });
+  sell('now', 'Pack on screen #5', 2000, null, { ago: 20 * MIN }); // over an hour after the tap
+  let b = live.liveScoreboard(NOW);
+  assert.deepEqual([b.hype.zone, b.hype.noUsual, b.room.pack], ['hot', 2, null]);
+  // Only the meter uses the tap. The sale is still unknown in the profit.
+  assert.equal(b.unknown.packs, 5);
+
+  live.tapNote('pack', 'moon set', NOW - 10 * MIN);
+  assert.equal(live.liveScoreboard(NOW).room.pack, 'moon set');
+  sell('now', 'Sun Set pack #6', 500, 100, { ago: 5 * MIN });
+  sell('now', 'Item on screen #7', 2000, null, { ago: 4 * MIN });
+  b = live.liveScoreboard(NOW);
+  assert.deepEqual([b.room.pack, b.hype.noUsual], [null, 3]);
+
+  // Next week, tonight's tapped sales count towards what's usual.
+  db.prepare("UPDATE whatnot_shows SET status = 'ended'").run();
+  addShow('next', 'live', MIN);
+  live.tapNote('pack', 'moon set', NOW + MIN);
+  for (const m of [2, 3, 4]) sell('next', 'Item on screen', 2000, null, { ago: -m * MIN });
+  assert.equal(live.liveScoreboard(NOW + 5 * MIN).hype.needle, 78); // usual is now 1500, not 1000
+});
+
+test('bidders, chat and viewers are kept and shown, and never move the needle', async () => {
+  addShow('old', 'ended', 50 * HOUR, 48 * HOUR);
+  for (let i = 0; i < 3; i++) sell('old', `Moon Set pack #${i}`, 1000, 400, { ago: 49 * HOUR });
+  addShow('now', 'live', HOUR);
+  for (const ago of [9, 8, 7]) sell('now', 'Moon Set pack', 1000, 400, { ago: ago * MIN });
+  const before = live.liveScoreboard(NOW).hype;
+  for (const [kind, bad] of [['bidders', '9'], ['chat', 'wild'], ['viewers', '-3'], ['viewers', '1e9'], ['viewers', ''], ['mood', 'ok'], [undefined, undefined]]) {
+    assert.equal(live.tapNote(kind, bad, NOW).status, 400);
+  }
+  live.tapNote('bidders', '3+', NOW);
+  live.tapNote('chat', 'busy', NOW);
+  live.tapNote('viewers', 24, NOW);
+  const b = live.liveScoreboard(NOW);
+  assert.deepEqual([b.room.bidders, b.room.chat, b.room.viewers], ['3+', 'busy', '24']);
+  assert.deepEqual(b.hype, before);
+  assert.deepEqual(live.liveScoreboard(NOW + 11 * MIN).room.chat, null);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM stream_notes').get().n, 3);
+  const { showNotes } = await import('../src/services/roomNotes.js');
+  assert.deepEqual(showNotes('now').map((x) => [x.kind, x.value]), [['bidders', '3+'], ['chat', 'busy'], ['viewers', '24']]);
+  assert.deepEqual(showNotes('old'), []);
+});
+
 test('says when the bot has stopped hearing from Whatnot', () => {
   assert.equal(live.liveScoreboard(NOW).show, null);
   assert.equal(live.liveScoreboard(NOW).sync.ok, false);
@@ -233,6 +312,7 @@ test('the page and its numbers need the dashboard sign-in', async () => {
   const page = await get('/dash/live', cookie);
   assert.equal(page.status, 200);
   assert.match(page.body, /Best packs by profit/);
+  assert.match(page.body, /id="needle"/);
   assert.ok(!page.body.includes('buyer_secret'));
   // The page's own script has to at least parse.
   assert.doesNotThrow(() => new Function(page.body.match(/<script>([\s\S]*)<\/script>/)[1]));
@@ -241,6 +321,17 @@ test('the page and its numbers need the dashboard sign-in', async () => {
   assert.equal(api.status, 200);
   assert.equal(JSON.parse(api.body).buyers[0].name, 'buyer_secret');
   assert.equal(api.headers['Cache-Control'], 'no-store');
+
+  // A tap needs the sign-in and the header only this site can send.
+  const tap = async (headers) => {
+    const req = Object.assign(Readable.from([JSON.stringify({ kind: 'chat', value: 'busy' })]), { method: 'POST', url: '/dash/api/live/note', headers });
+    const res = { status: null, body: '', writeHead(s) { this.status = s; }, end(x) { this.body = x || ''; } };
+    await dash.handleDashboard(null, req, res, new URL('/dash/api/live/note', 'http://ops'));
+    return res.status;
+  };
+  assert.equal(await tap({ 'x-dash': '1' }), 401);
+  assert.equal(await tap({ cookie }), 403);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM stream_notes').get().n, 0);
 
   // The dashboard itself is where it was.
   assert.equal((await get('/dash', cookie)).status, 200);

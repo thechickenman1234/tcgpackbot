@@ -1,3 +1,4 @@
+import { showNotes } from '../services/roomNotes.js';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { config } from '../config.js';
@@ -37,6 +38,7 @@ import { buildBrief } from '../jobs/dailyBrief.js';
 import { ebayBoard } from '../services/ebayBoard.js';
 import { runEbaySync } from '../jobs/ebaySync.js';
 import { handleEbayDoors } from './ebayDoors.js';
+import { saveUsual, typedUsual } from '../services/liveBoard.js';
 import { handleWhatnotHook } from './whatnotDoors.js';
 import { runWhatnotSync } from '../jobs/whatnotSync.js';
 import { whatnotConnected, whatnotMe } from '../services/whatnotService.js';
@@ -930,6 +932,9 @@ const routes = {
     return board;
   },
 
+  /** What the hosts tapped in on /dash/live during a show (?id=<show id>), oldest first. */
+  'GET /ops/whatnot/notes': async (_client, _body, query) => ({ notes: showNotes(query.get('id') || '') }),
+
   /** Products by profit per lot: ?show=<id> or latest for one show, nothing for all shows. */
   'GET /ops/whatnot/products': async (_client, _body, query) => {
     const board = productBoard({ show: query.get('show') || null });
@@ -970,6 +975,24 @@ const routes = {
     const saved = saveTitleMatch(title, how);
     if (!saved) fail('That title has no words in it.');
     return { text: `"${title}" is now ${describeWhatnotCost(how)} (${saved.lots} lots so far).`, ...saved };
+  },
+
+  /** Usual prices typed in for the hype meter. */
+  'GET /ops/whatnot/usual': async () => ({
+    usual: Object.values(typedUsual()).map((u) => ({ title: u.title, price: u.cents / 100 })),
+  }),
+
+  /**
+   * What a pack usually sells for (A$), so the hype meter can judge it even if
+   * past shows never sold it under this name: { title, price }, or
+   * { title, remove: true } to go back to past shows' middle price.
+   */
+  'POST /ops/whatnot/usual': async (_client, body) => {
+    const title = String(body.title || '').trim();
+    const price = Number(body.price);
+    if (body.remove !== true && !(price > 0)) fail('price is what one pack usually sells for in A$, e.g. 12.');
+    if (!saveUsual(title, body.remove === true ? null : Math.round(price * 100))) fail('Give the listing title, e.g. "Moon Set pack".');
+    return { text: body.remove === true ? `"${title}" has no typed price any more.` : `"${title}" usually sells for ${money(Math.round(price * 100))}.` };
   },
 
   /**

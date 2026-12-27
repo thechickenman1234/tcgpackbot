@@ -535,6 +535,7 @@ export function initDatabase() {
   //   whatnot_title_map  a listing title -> product (or a fixed cost per lot),
   //                      and how much of the product one lot is (a pack of a box)
   //   whatnot_events     webhook ids already handled, so a retry runs once
+  //   stream_notes       what the hosts tapped in on /dash/live while on air
   db.exec(`
     CREATE TABLE IF NOT EXISTS whatnot_shows (
       id TEXT PRIMARY KEY,
@@ -613,6 +614,14 @@ export function initDatabase() {
       type TEXT,
       received_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS stream_notes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      show_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      value TEXT NOT NULL,
+      at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_stream_notes_show ON stream_notes(show_id, kind, at);
     CREATE INDEX IF NOT EXISTS idx_whatnot_orders_created ON whatnot_orders(created_at);
     CREATE INDEX IF NOT EXISTS idx_whatnot_orders_show ON whatnot_orders(show_id);
     CREATE INDEX IF NOT EXISTS idx_whatnot_lots_order ON whatnot_lots(order_id);

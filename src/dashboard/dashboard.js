@@ -37,7 +37,7 @@ import {
 import { markHandled, replyToMessage } from '../services/ebayInbox.js';
 import { ebayBoard } from '../services/ebayBoard.js';
 import { kickEbay, runEbaySync } from '../jobs/ebaySync.js';
-import { liveScoreboard } from '../services/liveBoard.js';
+import { liveScoreboard, tapNote } from '../services/liveBoard.js';
 import { renderLivePage } from './livePage.js';
 import { renderDashboardPage, renderMessagePage } from './page.js';
 
@@ -355,6 +355,7 @@ const actions = {
     audit(client, who, 'eBay disconnected from the bot.');
     return { text: 'eBay is disconnected. Nothing changes on eBay itself.' };
   },
+  'POST /dash/api/live/note': async (client, who, body) => tapNote(body.kind, body.value),
   'POST /dash/api/cost': async (client, who, body) => {
     const product = getProductById(Number(body.productId));
     if (!product) return { status: 404, error: 'That product is gone. Reload the page.' };
