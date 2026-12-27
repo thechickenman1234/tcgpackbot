@@ -11,7 +11,7 @@
  * may contain a backtick or a dollar-brace.
  */
 
-const STYLE = `
+export const STYLE = `
 :root {
   --bg: #f6f5f1; --card: #ffffff; --ink: #1d1d1b; --soft: #6b6a64; --line: #e4e1d8;
   --accent: #2f6f4f; --accent-soft: #b9d8c6; --accent-ink: #ffffff; --warn: #a15c00; --warn-bg: #fff3df;

@@ -37,6 +37,8 @@ import {
 import { markHandled, replyToMessage } from '../services/ebayInbox.js';
 import { ebayBoard } from '../services/ebayBoard.js';
 import { kickEbay, runEbaySync } from '../jobs/ebaySync.js';
+import { liveScoreboard } from '../services/liveBoard.js';
+import { renderLivePage } from './livePage.js';
 import { renderDashboardPage, renderMessagePage } from './page.js';
 
 /**
@@ -520,6 +522,8 @@ export async function handleDashboard(client, req, res, url) {
     }
 
     if (req.method === 'GET' && path === '/dash') return sendHtml(res, 200, renderDashboardPage());
+    if (req.method === 'GET' && path === '/dash/live') return sendHtml(res, 200, renderLivePage());
+    if (req.method === 'GET' && path === '/dash/api/live') return sendJson(res, 200, { ok: true, ...liveScoreboard() });
     if (req.method === 'GET' && path === '/dash/api/stats') {
       return sendJson(res, 200, { ok: true, ...(await dashboardStats(client, url.searchParams.get('period') || 'month')) });
     }

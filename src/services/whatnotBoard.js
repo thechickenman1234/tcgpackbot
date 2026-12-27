@@ -101,7 +101,7 @@ function totals(lots) {
 }
 
 /** Live hours: Whatnot's stream minutes, else start to end, else (still live) start to now, else first to last sale. */
-function liveHours(show, lots, now = Date.now()) {
+export function liveHours(show, lots, now = Date.now()) {
   if (show?.stream_minutes) return show.stream_minutes / 60;
   const start = Date.parse(show?.started_at || show?.scheduled_start || '');
   const end = show?.ended_at ? Date.parse(show.ended_at) : show?.status === 'live' ? now : NaN;
