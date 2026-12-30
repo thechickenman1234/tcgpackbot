@@ -8,13 +8,18 @@ import { config } from '../config.js';
  *   price per box  supplier cost in AUD plus a markup that drops with volume,
  *                  then 10% on top for GST (GST_ALLOWANCE below)
  *
- *                    10-19 boxes   20+ boxes
- *       Japan            9%           8%
- *       China           11%          10%
+ *                    under 20 boxes   20+ boxes
+ *       Japan              9%             8%
+ *       China             11%            10%
  *
  *   The tier is set by the total boxes per country, across every set.
- *   The minimum is 10 boxes of each set (from 1 Dec 2026), so no tier sits
- *   under 10. The sheet's AUD already carries 10%, so cost is that divided by 1.10.
+ *   The sheet's AUD already carries 10%, so cost is that divided by 1.10.
+ *
+ * What shops can order (from 31 Dec 2026): Chinese sets only, in full sealed
+ * cases, from MIN_ORDER of boxes an order before shipping. It was 10 boxes of
+ * each set, both countries, before that. Staff can still type anything into
+ * /wholesale new: the card just says what falls outside the rules, and the
+ * supplier isn't asked until someone taps the button.
  *
  * Change the tiers or the sets on offer in both places, or the page and the
  * bot will quote different prices.
@@ -27,7 +32,7 @@ export const TIERS = {
     { from: 20, markup: 1.08, label: '20+ boxes' },
   ],
   cn: [
-    { from: 10, markup: 1.11, label: '10–19 boxes' },
+    { from: 1, markup: 1.11, label: 'under 20 boxes' },
     { from: 20, markup: 1.10, label: '20+ boxes' },
   ],
 };
@@ -38,7 +43,8 @@ export const TIERS = {
  * to the bill instead, on the page as well.
  */
 export const GST_ALLOWANCE = 1.10;
-export const MIN_PER_SET = 10;
+/** The smallest order a shop can send, in AUD of boxes before shipping. */
+export const MIN_ORDER = 3000;
 export const REGION_NAMES = { jp: 'Japanese', cn: 'Chinese' };
 
 // Japanese sets on offer. Every Chinese set with a price is offered (buildCN).
@@ -128,6 +134,20 @@ export function cnBoxPrice(spec, sheetBoxes, audCell) {
   return aud;
 }
 
+/**
+ * How many boxes are in one sealed case, or null when the row isn't one
+ * ("1 box", "3 box", "loose 40 boxes"). It's the count the price per box was
+ * divided by, so a case always adds up to the supplier's case price.
+ */
+export function caseBoxes(spec, sheetBoxes) {
+  if (!/case/i.test(spec) || /loose/i.test(spec)) return null;
+  const m = /(\d+)\s*[*×x]\s*(\d+)\s*box/i.exec(spec);
+  const n = Number(sheetBoxes);
+  const real = m && !/=/.test(spec) ? Number(m[1]) * Number(m[2]) : 0;
+  const boxes = Math.max(n || 0, n > 0 ? real : 0);
+  return boxes >= 2 ? boxes : null;
+}
+
 /** Every Chinese set with a price per box; unpriced ones are left off, like the page. */
 export function buildCN(rows) {
   const out = [];
@@ -138,7 +158,7 @@ export function buildCN(rows) {
     const spec = (r[1] || '').trim() || 'Sealed box';
     const aud = cnBoxPrice(spec, r[2], r[5]);
     if (aud === null) continue;
-    out.push({ region: 'cn', name, spec, stock: '', aud, prices: tierPrices(aud, TIERS.cn) });
+    out.push({ region: 'cn', name, spec, stock: '', aud, caseBoxes: caseBoxes(spec, r[2]), prices: tierPrices(aud, TIERS.cn) });
   }
   return out;
 }
@@ -174,7 +194,8 @@ const findProduct = (data, line) => (data[line.region] || []).find((p) => p.name
 
 /**
  * Prices an order: [{ region, name, spec, qty }] in, each line with its
- * price per box and total out, plus the per-country tiers and the minimum.
+ * price per box and total out, plus the per-country tiers and anything that
+ * breaks the order rules.
  */
 export function priceLines(lines, data) {
   const boxes = { jp: 0, cn: 0 };
@@ -185,7 +206,7 @@ export function priceLines(lines, data) {
     // A price typed on the line ("@ 95") wins: the Chinese sheet often has none.
     const sheet = p?.prices ? p.prices[Math.min(tier[l.region], p.prices.length - 1)] : null;
     const price = l.override ?? sheet;
-    return { ...l, price, total: price == null ? null : price * l.qty, cost: p?.aud ? p.aud / SHEET_MARKUP : null };
+    return { ...l, price, total: price == null ? null : price * l.qty, cost: p?.aud ? p.aud / SHEET_MARKUP : null, caseBoxes: p?.caseBoxes ?? null };
   });
   const sub = (region) => priced.filter((l) => l.region === region && l.total != null).reduce((t, l) => t + l.total, 0);
   return {
@@ -194,8 +215,29 @@ export function priceLines(lines, data) {
     cn: { boxes: boxes.cn, sub: sub('cn'), tierLabel: TIERS.cn[tier.cn].label },
     total: sub('jp') + sub('cn'),
     unpriced: priced.filter((l) => l.price == null).map((l) => l.name),
-    short: priced.filter((l) => l.price != null && l.qty < MIN_PER_SET).map((l) => ({ name: l.name, qty: l.qty })),
+    problems: orderProblems(priced),
   };
+}
+
+const aud = (n) => `$${Math.round(n).toLocaleString('en-AU')}`;
+
+/**
+ * What stops an order being one we take from a shop, in words a shop can act
+ * on: Chinese only, full sealed cases, at least MIN_ORDER of boxes. Empty when
+ * it's fine. Lines saved before 31 Dec 2026 have no case size, so only their
+ * country and the order's total are checked.
+ */
+export function orderProblems(lines) {
+  const priced = lines.filter((l) => l.price != null);
+  const out = [];
+  for (const l of priced) {
+    if (l.region !== 'cn') out.push(`${l.name} is Japanese, and wholesale is Chinese sets only.`);
+    else if (l.caseBoxes === null) out.push(`${l.name} (${l.spec}) isn't a full sealed case.`);
+    else if (l.caseBoxes && l.qty % l.caseBoxes) out.push(`${l.name} comes in cases of ${l.caseBoxes}, so ${l.qty} isn't a full case.`);
+  }
+  const total = priced.reduce((t, l) => t + l.total, 0);
+  if (priced.length && total < MIN_ORDER) out.push(`The minimum order is ${aud(MIN_ORDER)} of boxes before shipping, and this is ${aud(total)}.`);
+  return out;
 }
 
 /**

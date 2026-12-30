@@ -13,7 +13,7 @@ import { isStaff } from '../utils/permissions.js';
 import { getMeta, setMeta } from '../services/metaService.js';
 import { noteOk } from '../services/healthService.js';
 import { ZONE } from '../services/scheduleService.js';
-import { loadPrices, matchTyped, MIN_PER_SET, parseCartText, REGION_NAMES } from '../services/wholesalePrices.js';
+import { loadPrices, matchTyped, parseCartText, priceLines, REGION_NAMES } from '../services/wholesalePrices.js';
 import { findConversation, sendDm, zernioReady } from '../services/zernioService.js';
 import {
   cancelWholesaleOrder, createWholesaleOrder, findRecentDuplicate, followUpMessage, getWholesaleOrder, instructionsMessage, isComplete,
@@ -24,7 +24,7 @@ import {
 
 /**
  * The staff side of wholesale orders: one card per order, with a button for
- * each step. A complete order (everything priced, over the minimum) asks the
+ * each step. A complete order (everything priced, inside the order rules) asks the
  * supplier for shipping by itself; nothing else reaches a shop or the
  * supplier without a tap here, and when a DM can't go the text comes back to
  * paste into Instagram, WhatsApp or an email by hand.
@@ -95,7 +95,7 @@ export function buildCard(order) {
   if (order.supplier_reply) lines.push('', `🚚 Supplier said: “${order.supplier_reply.slice(-300)}”`);
   const warnings = [
     ...order.unmatched.map((u) => `Couldn't price “${u}”. Fix it with **Edit boxes**.`),
-    ...s.short.map((l) => `Under the minimum of ${MIN_PER_SET} boxes of each set: ${l.name} has ${l.qty}.`),
+    ...s.problems,
   ];
   if (warnings.length) lines.push('', ...warnings.map((w) => `⚠️ ${w}`));
   if (order.last_error) lines.push('', `❗ ${order.last_error}`);
@@ -396,10 +396,9 @@ export async function startOrderFromWebsite(client, body = {}) {
     else unmatched.push(`${l.qty}x ${l.name} (not priced on today's sheet)`);
   }
   if (!lines.length) return { error: 'None of those sets are priced today. Message us and we\'ll quote them.' };
-  const under = lines.filter((l) => l.qty < MIN_PER_SET);
-  if (under.length) {
-    return { error: `The minimum is ${MIN_PER_SET} boxes of each set. ${under.map((l) => `${l.name} has ${l.qty}`).join(', ')}.` };
-  }
+  // Chinese, full cases, over the minimum: the page checks too, but it can be an old one left open.
+  const { problems } = priceLines(lines, data);
+  if (problems.length) return { error: problems.slice(0, 3).join(' ') };
 
   const again = findRecentDuplicate({ contactValue: contact, lines });
   if (again) return { ok: true, code: orderCode(again), quoteUrl: quoteUrl(again), contactMethod: method, duplicate: true };

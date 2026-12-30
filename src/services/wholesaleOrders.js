@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { getDb } from '../db/database.js';
 import { addWholesaleSale } from './moneyService.js';
-import { loadPrices, MIN_PER_SET, priceLines, REGION_NAMES, TIERS } from './wholesalePrices.js';
+import { loadPrices, MIN_ORDER, orderProblems, priceLines, REGION_NAMES, TIERS } from './wholesalePrices.js';
 
 /**
  * Wholesale orders, from the price page's Send order, an Instagram DM or
@@ -89,10 +89,10 @@ export function findRecentDuplicate({ contactValue, lines }) {
   `).all(String(contactValue || '').trim().slice(0, 120), since).map(parse).find((o) => key(o.lines) === want) || null;
 }
 
-/** Everything priced, nothing unmatched, every set at the minimum: ready to ask about. */
+/** Everything priced, nothing unmatched, inside the order rules: ready to ask about. */
 export function isComplete(order) {
   const s = summarise(order);
-  return order.lines.length > 0 && !order.unmatched.length && !s.unpriced.length && !s.short.length;
+  return order.lines.length > 0 && !order.unmatched.length && !s.unpriced.length && !s.problems.length;
 }
 
 /** One line to paste into WhatsApp, Messenger or an email: the page has the rest. */
@@ -101,6 +101,7 @@ export function quoteLinkMessage(order) {
 }
 
 export const PRICE_LIST_URL = 'https://tcgpackbot.com/wholesale-pricing';
+const minOrder = `$${MIN_ORDER.toLocaleString('en-AU')}`;
 
 const firstName = (name) => (name ? String(name).trim().split(/\s+/)[0] : '');
 
@@ -113,7 +114,7 @@ export function instructionsMessage(name = null) {
   return [
     `Hi${first ? ` ${first}` : ''}! Thanks for reaching out. Here's how to order wholesale:`,
     `1. Open our live price list: ${PRICE_LIST_URL}`,
-    `2. Add the boxes you want (minimum ${MIN_PER_SET} of each set). Price per box drops at 20 boxes.`,
+    `2. Add the Chinese sets you want, in full sealed cases. Orders start at ${minOrder} before shipping.`,
     '3. Tap Send order and leave your details.',
     '4. We\'ll come back with shipping and your total, usually the same day. Pay by PayID and we order it straight in.',
     'Questions? Message me on WhatsApp +61 423 596 688, on Instagram @tcgpackbot, or add me on Discord (lachiedscord) and DM me.',
@@ -129,8 +130,9 @@ export function followUpMessage(name = null) {
   const first = firstName(name);
   return [
     `Hi${first ? ` ${first}` : ''}, it's Lachie from TCG Pack Bot. Got your wholesale enquiry, thanks!`,
-    `Our live prices are here: ${PRICE_LIST_URL}`,
-    'Add what you want and tap Send order, or just tell me what you\'re after and I\'ll quote you.',
+    `We do Chinese sets in full sealed cases, from ${minOrder} an order before shipping. Live prices: ${PRICE_LIST_URL}`,
+    'Add what you want and tap Send order, and I\'ll come back with shipping and your total.',
+    'After less than that? Catch us live on Whatnot, we\'re tcgpackbot there.',
     'You can reach me on WhatsApp +61 423 596 688, Instagram @tcgpackbot or Discord (lachiedscord).',
   ].join('\n');
 }
@@ -141,13 +143,13 @@ export async function setLines(id, lines, unmatched = []) {
   return update(id, { lines: JSON.stringify(priced.lines), unmatched: JSON.stringify(unmatched), boxes_cents: Math.round(priced.total * 100) });
 }
 
-/** The order as the card and the quote show it: per-country tiers and the minimum. */
+/** The order as the card and the quote show it: per-country tiers and anything outside the order rules. */
 export function summarise(order) {
   const by = (region) => order.lines.filter((l) => l.region === region);
   const region = (r) => {
     const ls = by(r);
     const boxes = ls.filter((l) => l.price != null).reduce((t, l) => t + l.qty, 0);
-    // an older order can sit under the lowest tier (the minimum was 5 per country until 1 Dec 2026)
+    // a small Japanese order can sit under the lowest tier
     const tier = [...TIERS[r]].reverse().find((t) => boxes >= t.from);
     return { lines: ls, boxes, sub: ls.reduce((t, l) => t + (l.total || 0), 0), tierLabel: tier ? tier.label : `under ${TIERS[r][0].from} boxes` };
   };
@@ -162,7 +164,7 @@ export function summarise(order) {
     shipping,
     total: shipping == null ? null : boxes + shipping,
     unpriced: order.lines.filter((l) => l.price == null).map((l) => l.name),
-    short: order.lines.filter((l) => l.price != null && l.qty < MIN_PER_SET).map((l) => ({ name: l.name, qty: l.qty })),
+    problems: orderProblems(order.lines),
   };
 }
 
